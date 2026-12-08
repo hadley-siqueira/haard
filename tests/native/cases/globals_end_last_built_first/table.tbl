@@ -1,0 +1,8 @@
+root std = std
+
+root noise = noise
+    std -> std
+
+root app = app
+    std -> std
+    noise -> noise

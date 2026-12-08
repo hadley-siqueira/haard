@@ -1,0 +1,28 @@
+# A struct that says when it is built and when it ends, and a global of its own, so
+# that this module has an initialiser and a finaliser of its own.
+import std.low_io
+
+def say : void
+    @text : char*
+
+    let i = 0
+
+    while text[i] != '\0':
+        __io_write(__io_stdout(), text[i])
+        i = i + 1
+
+    __io_write(__io_stdout(), '\n')
+
+struct Noisy:
+    name : char*
+
+    def init : void
+        @given : char*
+
+        name = given
+        say(name)
+
+    def destroy : void
+        say(name)
+
+let from_noise = Noisy("noise")

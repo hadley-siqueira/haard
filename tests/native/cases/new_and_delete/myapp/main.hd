@@ -1,0 +1,46 @@
+# What 'new' gives is the runtime's memory, built as a local would be, and 'delete'
+# gives it back: a struct, an array of them, and blocks given back and asked again,
+# each written and read back. The exit status adds up one bit per thing that held.
+struct Pair:
+    a : i64
+    b : i16
+
+    def init : void
+        a = 40
+        b = 2
+
+def main : i32
+    let result = 0
+    let one = new Pair
+
+    if one.a + (one.b as i64) == 42:
+        result += 1
+
+    let many = new Pair[50]
+
+    for i in 0 ... 50:
+        many[i].a = i as i64
+        many[i].b = 3
+
+    let sum : i64 = 0
+
+    for i in 0 ... 50:
+        sum = sum + many[i].a + (many[i].b as i64)
+
+    if sum == 1225 + 150:
+        result += 2
+
+    delete one
+    delete[] many
+
+    let again = new i32[1000]
+
+    again[0] = 7
+    again[999] = 9
+
+    if again[0] + again[999] == 16:
+        result += 4
+
+    delete[] again
+
+    return result

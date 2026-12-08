@@ -1,0 +1,13 @@
+# Two modules, each with globals that print when built and when ended. Each module's
+# globals are built in one function and ended in another, so what is ended last built
+# first across the modules is the order the back end calls those functions in, and only
+# printing shows it, since it comes after the exit status is decided.
+import noise.noisy
+
+let first = Noisy("app, first")
+let second = Noisy("app, second")
+
+def main : i32
+    say("main")
+
+    return 0

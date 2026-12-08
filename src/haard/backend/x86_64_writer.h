@@ -38,6 +38,7 @@ namespace haard {
 
         private:
             bool write_function(IrObjectId object);
+            void write_data(IrObjectId object);
             bool write_instruction(IrFunction& function, IrInstId id);
             bool write_binary(const IrInst& inst);
             void write_division(const IrInst& inst, u32 width);

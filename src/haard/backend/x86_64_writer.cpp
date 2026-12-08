@@ -59,6 +59,13 @@ bool X8664Writer::write(std::ostream& out) {
         }
     }
 
+    for (u32 i = 1; i < program->get_object_count(); i++) {
+        if (program->get_object({i}).kind == IR_OBJECT_DATA) {
+            write_data({i});
+        }
+    }
+
+    text << ".text\n";
     write_order("__before_main", program->get_initialisers(), false);
     write_order("__after_main", program->get_finalisers(), true);
 
@@ -90,6 +97,54 @@ void X8664Writer::write_order(const char* label,
     }
 
     line("ret");
+}
+
+// a datum in the section its kind asks for: read only, zeroed, or written. Its
+// bytes are the target's already, and where one holds another object's address
+// the eight of them are that address. Only the lowerer's vtables and descriptors
+// hold one, and they are never zeroed
+void X8664Writer::write_data(IrObjectId object) {
+    IrObject& data = program->get_object(object);
+    const std::vector<u8>& bytes = data.bytes;
+    std::map<u32, IrObjectId> addresses;
+
+    for (const IrRelocation& one : data.relocations) {
+        addresses[one.offset] = one.target;
+    }
+
+    if (data.read_only) {
+        text << ".section .rodata\n";
+    } else if (data.zeroed) {
+        text << ".bss\n";
+    } else {
+        text << ".data\n";
+    }
+
+    line(".balign " + std::to_string(layouts.align_of(data.type)));
+    text << quoted(data.name) << ":\n";
+
+    if (data.zeroed) {
+        line(".zero " + std::to_string(layouts.size_of(data.type)));
+
+        return;
+    }
+
+    for (u32 at = 0; at < bytes.size();) {
+        if (addresses.count(at) != 0) {
+            line(".quad " + quoted(program->get_object(addresses[at]).name));
+            at += 8;
+            continue;
+        }
+
+        std::string written = ".byte ";
+
+        for (u32 i = 0; i < 16 && at < bytes.size() && addresses.count(at) == 0;
+             i++, at++) {
+            written += (i == 0 ? "" : ", ") + std::to_string(bytes[at]);
+        }
+
+        line(written);
+    }
 }
 
 // every value its eight bytes, then every slot where its type asks. All of it
@@ -272,6 +327,13 @@ bool X8664Writer::write_instruction(IrFunction& function, IrInstId id) {
 
     case IR_NULL:
         line("xor eax, eax");
+        store_result(inst);
+
+        return true;
+
+    case IR_ADDR:
+        line("lea rax, [rip + " + quoted(program->get_object({inst.extra}).name)
+             + "]");
         store_result(inst);
 
         return true;

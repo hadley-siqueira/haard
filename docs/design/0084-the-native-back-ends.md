@@ -165,8 +165,8 @@ each with programs running:
 1. **Built.** Whole numbers, locals, `if`, loops, calls.
 2. **Built.** Memory: slots, fields, indexes, structs by value, `copy`, `size`, `ptrtoint`,
    `check_index`.
-3. Globals, text, `new` and `delete`: the first `println`. Finalisers run last built first,
-   which nothing can check before this.
+3. **Built.** Globals, text, `new` and `delete`: the first `println`. Finalisers run last
+   built first, across modules too, which `globals_end_last_built_first` checks.
 4. Classes, vtables, enums, tuples, closures, function values.
 5. Floats and conversions.
 6. All of `tests/emitter` and `tests/programs`.
@@ -175,9 +175,9 @@ each with programs running:
 interpreter holds it, and an instruction works in 64 bits and cuts the result to its width.
 So the rules of each width are the interpreter's, and x86-64's partial registers never come
 up. An instruction no program can reach yet is refused by name, not written and left unproven:
-today `smulhi`, `umulhi`, `inttoptr`, a block taking arguments, and an `index` or a
-`check_index` narrower than 64 bits, which the IR allows and the lowerer never makes (it
-widens every index first).
+today `smulhi`, `umulhi`, `inttoptr`, `abort` (the lowerer makes none: a program stops
+through a call), a block taking arguments, and an `index` or a `check_index` narrower than
+64 bits, which the IR allows and the lowerer never makes (it widens every index first).
 
 **What part 2 built.** A struct passes through a hidden pointer already in the IR, so by value
 needs nothing of the writer. `copy` calls the runtime's `__copy`, a byte at a time and in the
@@ -187,12 +187,25 @@ in `tests/native/cases` and 5 in the runtime's. Of 30 sabotages, 27 came back re
 the widenings of a narrower index, which no program reaches, and became the refusals above;
 the third, a copy of nothing upwards, has a case now.
 
+**What part 3 built.** `addr` is a `lea` of the object's label. A datum goes to `.rodata`
+when it is read only, to `.bss` when it starts zeroed and to `.data` otherwise, aligned as
+its type asks, its bytes written as they are, and a relocation as a `.quad` of the label it
+names. `new` and `delete` were calls to `__alloc` and `__free` already. Three cases in
+`tests/native/cases`, and nine programs of `tests/emitter` run natively now. Ten
+sabotages were run, six red. Three things no program can show on x86-64 were not tried: a
+text in `.data` rather than `.rodata` (only writing to a literal shows it, which is
+undefined on the C++ path), zeroed data in `.data`, and an alignment, which x86-64
+forgives. Of the four green, the `abort` no program reaches was removed, as was a branch
+for a zeroed datum with an address in it, which the lowerer never makes. **Two stay green until part 4**: a
+relocation written as zero, or eight bytes read as four. Relocations are only in vtables
+and descriptors, which only `vcall` reads; run them again there.
+
 ## The order
 
 1. **Built.** The assembler in Haard for x86-64, refusing what it does not know, with `as`
    as the oracle in its tests.
 2. **Built.** The natives and `_start`, with a small program running with no C.
-3. **Under way, parts 1 and 2 of 6.** The back end in `hdc`, running `tests/emitter` natively as a
+3. **Under way, parts 1 to 3 of 6.** The back end in `hdc`, running `tests/emitter` natively as a
    third path beside C++ and the IR, which are its oracle.
 4. The bootstrap's steps 2 and 3.
 5. ARM64, then the processor, through the same tool.
