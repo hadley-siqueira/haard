@@ -1,0 +1,62 @@
+# Record 0018: a pointer or a reference to a class may be given where one to its
+# base is asked. A class over a struct (record 0065) has its vtable pointer first
+# and the struct after it, so a Shape* seen as a Point* is moved past the vtable
+# pointer, as C++ moves it. The IR forgot to, everywhere but a method's receiver,
+# and read the vtable pointer as 'x' (found 2026-12-08, docs/PENDING.md): an
+# argument, a binding, an assignment, a 'return', a reference given and bound, a
+# field, and a reference given back. One bit each, 255 when all held.
+struct Point:
+    x : i32
+    y : i32
+
+class Shape(Point):
+    def area : i32
+        return 1
+
+struct Holder:
+    p : Point*
+
+def by_pointer : i32
+    @p : Point*
+    return p.x + p.y
+
+def by_reference : i32
+    @p : Point&
+    return p.x + p.y
+
+def give : Point*
+    @s : Shape*
+    return s
+
+def as_point : Point&
+    @s : Shape&
+    return s
+
+def main : i32
+    let s = new Shape
+    s.x = 4
+    s.y = 5
+    let result = 0
+    if by_pointer(s) == 9:
+        result += 1
+    let p : Point* = s
+    if p.x == 4:
+        result += 2
+    let q : Point* = null
+    q = s
+    if q.y == 5:
+        result += 4
+    if give(s).x == 4:
+        result += 8
+    if by_reference(*s) == 9:
+        result += 16
+    let r : Point& = *s
+    if r.x == 4:
+        result += 32
+    let h : Holder
+    h.p = s
+    if h.p.y == 5:
+        result += 64
+    if as_point(*s).y == 5:
+        result += 128
+    return result

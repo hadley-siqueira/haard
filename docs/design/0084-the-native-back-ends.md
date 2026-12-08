@@ -212,8 +212,9 @@ more. 137 programs run natively, and the 13 left are all floats. Two cases in
 the refusal above; the upcast's three were run again on the new code, and all came back
 red but one, an upcast subtracting instead of adding, until two objects side by side
 showed it, since a wrong offset written and read the same way cancels out. The case found a bug of the IR path, not of the
-back end: a class's pointer given where its struct base's is asked is not moved
-(`docs/PENDING.md`, section 1).
+back end: a class's pointer given where its struct base's is asked was not moved, but for
+a method's receiver. Fixed the same day in the lowerer, case
+`tests/emitter/cases/a_class_is_given_as_its_struct_base`.
 
 ## The order
 

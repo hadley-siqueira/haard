@@ -22,7 +22,7 @@ func @main() -> b32 {
   %3 = slot C
   %11 = slot bool
   %23 = slot ptr
-  %51 = slot ptr
+  %52 = slot ptr
   %2 = const b32 0
   store b32 %2, %1
   %4 = upcast %3, C -> B
@@ -53,86 +53,88 @@ func @main() -> b32 {
     %22 = add b32 %20, %21
     store b32 %22, %1
   }
-  store ptr %3, %23
-  %24 = load ptr, %23
-  %25 = call @total(%24)
-  %26 = const b32 330
-  %27 = eq b32 %25, %26
-  $38: if %27 {
-    %28 = load b32, %1
-    %29 = const b32 2
-    %30 = add b32 %28, %29
-    store b32 %30, %1
+  %24 = upcast %3, C -> A
+  store ptr %24, %23
+  %25 = load ptr, %23
+  %26 = call @total(%25)
+  %27 = const b32 330
+  %28 = eq b32 %26, %27
+  $39: if %28 {
+    %29 = load b32, %1
+    %30 = const b32 2
+    %31 = add b32 %29, %30
+    store b32 %31, %1
   }
-  %31 = upcast %3, C -> B
-  %32 = upcast %31, B -> A
-  %33 = upcast %32, A -> Point
-  %34 = field %33, Point.x
-  %35 = const b32 3
-  store b32 %35, %34
-  %36 = upcast %3, C -> B
-  %37 = upcast %36, B -> A
-  %38 = upcast %37, A -> Point
-  %39 = field %38, Point.y
-  %40 = const b32 4
-  store b32 %40, %39
-  %41 = load ptr, %23
-  %42 = upcast %41, A -> Point
-  %43 = call @Point.sum(%42)
-  %44 = const b32 7
-  %45 = eq b32 %43, %44
-  $60: if %45 {
-    %46 = load b32, %1
-    %47 = const b32 4
-    %48 = add b32 %46, %47
-    store b32 %48, %1
+  %32 = upcast %3, C -> B
+  %33 = upcast %32, B -> A
+  %34 = upcast %33, A -> Point
+  %35 = field %34, Point.x
+  %36 = const b32 3
+  store b32 %36, %35
+  %37 = upcast %3, C -> B
+  %38 = upcast %37, B -> A
+  %39 = upcast %38, A -> Point
+  %40 = field %39, Point.y
+  %41 = const b32 4
+  store b32 %41, %40
+  %42 = load ptr, %23
+  %43 = upcast %42, A -> Point
+  %44 = call @Point.sum(%43)
+  %45 = const b32 7
+  %46 = eq b32 %44, %45
+  $61: if %46 {
+    %47 = load b32, %1
+    %48 = const b32 4
+    %49 = add b32 %47, %48
+    store b32 %49, %1
   }
-  %49 = addr @trace
-  %50 = const b64 0
-  store b64 %50, %49
-  %52 = size B as b64
-  %53 = call @__alloc(%52)
-  %54 = upcast %53, B -> A
-  %55 = upcast %54, A -> Point
-  %56 = field %55, Point.x
-  %57 = const b32 0
-  store b32 %57, %56
-  %58 = field %55, Point.y
-  %59 = const b32 0
-  store b32 %59, %58
-  call @B.B(%53)
-  store ptr %53, %51
-  %60 = load ptr, %51
-  %61 = vcall A.name(%60)
-  %62 = const b32 10
-  %63 = eq b32 %61, %62
-  $85: if %63 {
-    %64 = load b32, %1
-    %65 = const b32 8
-    %66 = add b32 %64, %65
-    store b32 %66, %1
+  %50 = addr @trace
+  %51 = const b64 0
+  store b64 %51, %50
+  %53 = size B as b64
+  %54 = call @__alloc(%53)
+  %55 = upcast %54, B -> A
+  %56 = upcast %55, A -> Point
+  %57 = field %56, Point.x
+  %58 = const b32 0
+  store b32 %58, %57
+  %59 = field %56, Point.y
+  %60 = const b32 0
+  store b32 %60, %59
+  call @B.B(%54)
+  %61 = upcast %54, B -> A
+  store ptr %61, %52
+  %62 = load ptr, %52
+  %63 = vcall A.name(%62)
+  %64 = const b32 10
+  %65 = eq b32 %63, %64
+  $87: if %65 {
+    %66 = load b32, %1
+    %67 = const b32 8
+    %68 = add b32 %66, %67
+    store b32 %68, %1
   }
-  %67 = load ptr, %51
-  %68 = null
-  %69 = ne ptr %67, %68
-  $93: if %69 {
-    vcall A.destroy(%67)
+  %69 = load ptr, %52
+  %70 = null
+  %71 = ne ptr %69, %70
+  $95: if %71 {
+    vcall A.destroy(%69)
   }
-  call @__free(%67)
-  %70 = addr @trace
-  %71 = load b64, %70
-  %72 = const b64 21
-  %73 = eq b64 %71, %72
-  $100: if %73 {
-    %74 = load b32, %1
-    %75 = const b32 16
-    %76 = add b32 %74, %75
-    store b32 %76, %1
+  call @__free(%69)
+  %72 = addr @trace
+  %73 = load b64, %72
+  %74 = const b64 21
+  %75 = eq b64 %73, %74
+  $102: if %75 {
+    %76 = load b32, %1
+    %77 = const b32 16
+    %78 = add b32 %76, %77
+    store b32 %78, %1
   }
-  %77 = load b32, %1
-  %78 = upcast %3, C -> A
-  call @C.~C(%78)
-  ret b32 %77
+  %79 = load b32, %1
+  %80 = upcast %3, C -> A
+  call @C.~C(%80)
+  ret b32 %79
 }
 
 func @globals() init {

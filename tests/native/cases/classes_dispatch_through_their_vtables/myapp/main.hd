@@ -6,9 +6,7 @@
 #
 # Two cubes side by side tell a pointer moved the right way from one moved the wrong
 # way, which would write the struct of the second over the end of the first.
-#
-# A Cube* given where a Point* is asked is not moved by the IR path (docs/PENDING.md),
-# so the struct is reached here through its method only.
+
 struct Point:
     x : i32
     y : i32

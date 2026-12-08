@@ -1348,6 +1348,9 @@ void FunctionLowerer::give_back(u32 given, u32 node) {
                           ? reference_to(given)
                           : value_of(given);
 
+    value = as_base(value, aimed_at(module_index, type_at(given)),
+                    aimed_at(module_index, returning), at(node));
+
     if (!failed) {
         run_cleanups(0, at(node));
         build.ret(result, value, at(node));
@@ -1370,7 +1373,9 @@ void FunctionLowerer::initialise(IrValueId place, u32 type, u32 given,
             build_into(target, built, given);
             add_cleanup(target, built, true, here);
         } else {
-            target = reference_to(given);
+            target = as_base(reference_to(given),
+                             aimed_at(module_index, type_at(given)),
+                             aimed_at(module_index, type), here);
         }
 
         if (!failed) {
@@ -1423,7 +1428,8 @@ void FunctionLowerer::initialise(IrValueId place, u32 type, u32 given,
                     || written == AST_FLOAT_LITERAL
                     || written == AST_CHAR_LITERAL)
             ? literal(given, types->value_of(type))
-            : value_of(given);
+            : as_base(value_of(given), aimed_at(module_index, type_at(given)),
+                      aimed_at(module_index, type), here);
 
     if (!failed) {
         build.store(ir_type(type), value, place, here);
@@ -2345,7 +2351,9 @@ bool FunctionLowerer::arguments_written(u32 callee_module,
         // and ends with the statement (question 83, Itanium's rule)
         if (wanted != INVALID_TYPE && is_reference_type(callee_module, wanted)
             && !converts(one, built)) {
-            values.push_back(reference_to(one));
+            values.push_back(as_base(reference_to(one),
+                                     aimed_at(module_index, type_at(one)),
+                                     aimed_at(callee_module, wanted), at(one)));
         } else if (built.index != 0) {
             IrValueId copy = build.entry_slot(built, at(one));
 
@@ -2353,7 +2361,9 @@ bool FunctionLowerer::arguments_written(u32 callee_module,
             add_cleanup(copy, built, false, at(one));
             values.push_back(copy);
         } else {
-            values.push_back(value_of(one));
+            values.push_back(as_base(value_of(one),
+                                     aimed_at(module_index, type_at(one)),
+                                     aimed_at(callee_module, wanted), at(one)));
         }
 
         if (failed) {
@@ -2482,6 +2492,48 @@ IrValueId FunctionLowerer::upcast_to(IrValueId pointer, IrTypeId from,
                                      IrTypeId to, IrPosition here) {
     return from.index == to.index ? pointer
                                   : build.upcast(from, to, pointer, here);
+}
+
+IrValueId FunctionLowerer::as_base(IrValueId pointer, IrTypeId from,
+                                   IrTypeId to, IrPosition here) {
+    IrTypeTable* types = program->get_types();
+
+    if (failed || from.index == 0 || to.index == 0 || from.index == to.index) {
+        return pointer;
+    }
+
+    u8 kind = types->get_type(from)->kind;
+
+    if (kind != IR_STRUCT && kind != IR_CLASS) {
+        return pointer;
+    }
+
+    for (IrTypeId at = types->get_aggregate(from)->base; at.index != 0;
+         at = types->get_aggregate(at)->base) {
+        if (at.index == to.index) {
+            return build.upcast(from, to, pointer, here);
+        }
+    }
+
+    return pointer;
+}
+
+IrTypeId FunctionLowerer::aimed_at(u32 owning, u32 type) {
+    IrTypeId none = {0};
+
+    if (type == INVALID_TYPE) {
+        return none;
+    }
+
+    TypeTable* types = compilation->get_module(owning)->get_types();
+    u32 value = types->value_of(type);
+    Type* entry = types->get_type(value);
+
+    if (entry->kind == TYPE_POINTER) {
+        return owner->type_of(owning, types->get_argument(entry->first_argument));
+    }
+
+    return entry->kind == TYPE_NAMED ? owner->type_of(owning, value) : none;
 }
 
 // Record 0034: 'a + b' is 'a.operator+(b)', the emitter's reading too: the
@@ -3262,7 +3314,10 @@ IrValueId FunctionLowerer::assignment(u32 node) {
     }
 
     if (kind == AST_ASSIGNMENT) {
-        IrValueId value = value_of(child_of(node, 1));
+        IrValueId value = as_base(value_of(child_of(node, 1)),
+                                  aimed_at(module_index,
+                                           type_at(child_of(node, 1))),
+                                  aimed_at(module_index, type), at(node));
 
         if (!failed) {
             build.store(ir, value, place, at(node));

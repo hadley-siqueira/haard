@@ -206,6 +206,18 @@ namespace haard {
             IrValueId upcast_to(IrValueId pointer, IrTypeId from, IrTypeId to,
                                 IrPosition at);
 
+            // record 0018: a pointer to, or the place of, a 'from' given
+            // where a 'to' is asked, moved to that base when 'to' is one of
+            // 'from''s, and as it is otherwise. Past a class over a struct
+            // (record 0065) the base is not where the class starts
+            IrValueId as_base(IrValueId pointer, IrTypeId from, IrTypeId to,
+                              IrPosition at);
+
+            // what a pointer type points at, or a reference's or a named
+            // type's own aggregate, read in the module that wrote it; 0 for
+            // anything else
+            IrTypeId aimed_at(u32 owning, u32 type);
+
             // a class's vptr pointed at its own vtable's slot 0: what C++
             // does at the start of each constructor and each destructor, so
             // a call made from one runs this class's method

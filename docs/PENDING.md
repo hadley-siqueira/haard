@@ -9,6 +9,10 @@ Take an item off when it is fixed, decided or dropped, and say where it went.
 Last gathered 2026-10-28, after IR stage 4 step 4 (`aed2338`); brought up to
 date 2026-12-08, in step 3 of record 0084.
 
+Taken off on 2026-12-08: *a class's pointer given as its struct base's pointer is not
+moved by the IR* (found that day by `tests/native`; the lowerer moves it now wherever a
+value is given to something typed, case `a_class_is_given_as_its_struct_base`).
+
 Taken off on 2026-11-04: *stage 4 step 6* (built, record 0077), and *a `char`
 past 127 reads differently on the two paths* (a `char` has no sign, record 0081),
 *a `char` past 127 cannot be written as a literal* (record 0082), and *the C++
@@ -31,8 +35,7 @@ and 2 of the record's order), and in `make check`. Step 3, the back end in `hdc`
 parts 1 to 4 of 6 are built (whole numbers, locals, `if`, loops, calls; memory; globals,
 text, `new` and `delete`; classes, vtables, closures, function values), and part 5 is next:
 floats and conversions, which are all of the 13 programs `tests/native` lists as left.
-Part 4 found item 15 of section 1, a bug of the IR path. The other choice is a round of the
-small bugs of section 1.
+The other choice is a round of the small bugs of section 1.
 
 ## 1. Bugs and gaps: the front end and the C++ path
 
@@ -93,14 +96,10 @@ small bugs of section 1.
     is *not lowered yet: the conversion 'as'* through the IR, so the two paths disagree on what
     is a program. Found 2026-11-05 writing `tests/native`.
 
-15. **A class's pointer given as its struct base's pointer is not moved by the IR.** A class
-    over a struct (record 0065) has its vtable pointer first and the struct at offset 8, so
-    `Cube*` to `Point*` has to add 8, as C++ does. The lowerer does it for a method's
-    receiver (`cube.sum()`), and not for an argument, a `let p : Point* = s`, an assignment
-    or a `return`: each reads the vtable pointer as `x`. Between classes the offset is 0, which
-    is why nothing showed it before. There is no one place where the lowerer applies an
-    implicit conversion, so a fix has to find every site (references and comparisons too).
-    Found 2026-12-08 by a case of `tests/native`, step 3 part 4 of record 0084.
+15. **A braced literal does not take a class where its base is asked**:
+    `let both : Point*[2] = {s, s}`, `s` a `Shape*` and `Shape` deriving from `Point`, is
+    *expected Point\*, found Shape\**, while `let p : Point* = s` passes. Record 0018's list
+    is not asked for an element. Found 2026-12-08.
 
 ## 2. Decided, not built
 

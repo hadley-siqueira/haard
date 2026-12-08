@@ -14,8 +14,9 @@ func @main() -> b32 {
   %1 = slot Square
   %2 = const b32 5
   call @Square.Square(%1, %2)
-  %3 = call @measure(%1)
-  ret b32 %3
+  %3 = upcast %1, Square -> Shape
+  %4 = call @measure(%3)
+  ret b32 %4
 }
 
 func @Square.init(%1: ptr, %2: b32) {
