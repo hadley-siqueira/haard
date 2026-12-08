@@ -1,0 +1,17 @@
+# All of a union's members start at one place, so one reads what another wrote.
+union Bits:
+    whole : u32
+    low : u8
+    half : u16
+
+def main : i32
+    let b : Bits
+
+    b.whole = 3000000000
+    b.low = 7
+
+    let seen = b.whole % 251
+
+    b.half = 513
+
+    return ((seen + (b.low as u32)) % 251) as i32

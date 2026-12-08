@@ -26,8 +26,9 @@ start with `.Lrt` or `__`.
 
 `__io_open_read`, `__io_open_write`, `__io_read`, `__io_at_end`, `__io_write`,
 `__io_close`, `__io_flush`, `__io_stdin`, `__io_stdout`, `__io_stderr`, `__abort`, `__alloc`,
-`__free` and `__floor`, as `std.low_io` and the IR name them, and `__abort_with`, for a
-message then a stop. `__pow` is not here: it becomes Haard (record 0084), and until then a
+`__free` and `__floor`, as `std.low_io` and the IR name them; `__abort_with`, for a
+message then a stop; `__index_failed`, for an index out of range; and `__copy`, for a copy
+that may overlap. `__pow` is not here: it becomes Haard (record 0084), and until then a
 program that uses it is told its label is not defined.
 
 **Output follows C's stdio**, since the C++ path is its oracle. `stdout` goes by the

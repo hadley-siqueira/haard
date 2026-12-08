@@ -1,0 +1,19 @@
+# Whole values given to themselves and back and forth, through elements of one array.
+struct Pair:
+    a : i32
+    b : i32
+
+def main : i32
+    let pairs : Pair[3]
+    let i = 1
+
+    pairs[0].a = 1
+    pairs[0].b = 2
+    pairs[1].a = 3
+    pairs[1].b = 4
+    pairs[2] = pairs[1]
+    pairs[1] = pairs[0]
+    pairs[0] = pairs[2]
+    pairs[i] = pairs[i]
+
+    return pairs[0].a + pairs[0].b * 2 + pairs[1].a * 3 + pairs[1].b * 5 + pairs[2].a * 7

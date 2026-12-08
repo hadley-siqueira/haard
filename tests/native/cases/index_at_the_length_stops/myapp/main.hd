@@ -1,0 +1,14 @@
+# The first one past the end, with its message, which goes out on a pipe.
+def at : i32
+    @n : i32
+
+    let numbers : i32[4]
+
+    numbers[0] = 1
+
+    return numbers[n]
+
+def main : i32
+    let n : i32 = 4
+
+    return at(n)

@@ -138,8 +138,9 @@ gives and what a program has to define. What the back end has to know:
 
 - **`hdc` writes `__before_main` and `__after_main`**, which call the IR's initialisers and
   finalisers, and `main` takes the count and the table of arguments, as the IR's does.
-- **`__abort_with(message)`** is how an instruction that stops says why. The message of a
-  failed `check_index` needs a number written, and comes with step 3.
+- **`__abort_with(message)`** is how an instruction that stops says why. A failed
+  `check_index` has its own, `__index_failed(index, length)`, since its message writes two
+  numbers; it came with step 3's part 2, with `__copy`.
 - **`__pow` is not there**, as the table above allows; `__floor` is, until `ffloor`.
 
 Output follows C's stdio, the C++ path being its oracle. The one difference is held on
@@ -162,7 +163,8 @@ it is. The allocator cannot use `new`, and nothing there may depend on a global 
 each with programs running:
 
 1. **Built.** Whole numbers, locals, `if`, loops, calls.
-2. Memory: slots, fields, indexes, structs by value, `copy`.
+2. **Built.** Memory: slots, fields, indexes, structs by value, `copy`, `size`, `ptrtoint`,
+   `check_index`.
 3. Globals, text, `new` and `delete`: the first `println`. Finalisers run last built first,
    which nothing can check before this.
 4. Classes, vtables, enums, tuples, closures, function values.
@@ -173,14 +175,24 @@ each with programs running:
 interpreter holds it, and an instruction works in 64 bits and cuts the result to its width.
 So the rules of each width are the interpreter's, and x86-64's partial registers never come
 up. An instruction no program can reach yet is refused by name, not written and left unproven:
-today `smulhi`, `umulhi`, `inttoptr`, `ptrtoint` and a block taking arguments.
+today `smulhi`, `umulhi`, `inttoptr`, a block taking arguments, and an `index` or a
+`check_index` narrower than 64 bits, which the IR allows and the lowerer never makes (it
+widens every index first).
+
+**What part 2 built.** A struct passes through a hidden pointer already in the IR, so by value
+needs nothing of the writer. `copy` calls the runtime's `__copy`, a byte at a time and in the
+direction an overlap needs, as `memmove`; `check_index` compares unsigned, so a negative index
+is a very large one, and calls `__index_failed`, which writes the C++ path's message. 14 cases
+in `tests/native/cases` and 5 in the runtime's. Of 30 sabotages, 27 came back red; two were
+the widenings of a narrower index, which no program reaches, and became the refusals above;
+the third, a copy of nothing upwards, has a case now.
 
 ## The order
 
 1. **Built.** The assembler in Haard for x86-64, refusing what it does not know, with `as`
    as the oracle in its tests.
 2. **Built.** The natives and `_start`, with a small program running with no C.
-3. **Under way, part 1 of 6.** The back end in `hdc`, running `tests/emitter` natively as a
+3. **Under way, parts 1 and 2 of 6.** The back end in `hdc`, running `tests/emitter` natively as a
    third path beside C++ and the IR, which are its oracle.
 4. The bootstrap's steps 2 and 3.
 5. ARM64, then the processor, through the same tool.

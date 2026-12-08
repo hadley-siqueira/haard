@@ -5,6 +5,8 @@
 #   __alloc, __free         size classes over mmap
 #   __io_*, __abort         the natives of std.low_io
 #   __abort_with            a message, then __abort
+#   __index_failed          the message of an index out of range, then __abort
+#   __copy                  bytes from one place to another, which may overlap
 #   __floor                 until the IR has its ffloor instruction
 #
 # Calling convention, record 0084: whole numbers and pointers in rdi, rsi, rdx, rcx,
@@ -96,22 +98,125 @@ __abort_with:
     mov qword ptr [rbp - 8], rdi
     lea rdi, [rip + __stdout_file]
     call __flush_file
-.Lrt_abort_with_next:
-    mov rax, qword ptr [rbp - 8]
-    movzx esi, byte ptr [rax]
-    test esi, esi
-    je .Lrt_abort_with_end
-    add rax, 1
-    mov qword ptr [rbp - 8], rax
-    lea rdi, [rip + __stderr_file]
-    call __io_write
-    jmp .Lrt_abort_with_next
-.Lrt_abort_with_end:
+    mov rdi, qword ptr [rbp - 8]
+    call __write_text
     lea rdi, [rip + __stderr_file]
     mov esi, 10
     call __io_write
     call __abort
     ud2
+
+# rdi: the index, as a signed number, rsi: the length
+__index_failed:
+    push rbp
+    mov rbp, rsp
+    sub rsp, 16
+    mov qword ptr [rbp - 8], rdi
+    mov qword ptr [rbp - 16], rsi
+    lea rdi, [rip + __stdout_file]
+    call __flush_file
+    lea rdi, [rip + __index_text]
+    call __write_text
+    mov rdi, qword ptr [rbp - 8]
+    call __write_number
+    lea rdi, [rip + __out_of_range_text]
+    call __write_text
+    mov rdi, qword ptr [rbp - 16]
+    call __write_number
+    lea rdi, [rip + __stderr_file]
+    mov esi, 10
+    call __io_write
+    call __abort
+    ud2
+
+# rdi: a text ending in a zero, to stderr
+__write_text:
+    push rbp
+    mov rbp, rsp
+    sub rsp, 8
+    mov qword ptr [rbp - 8], rdi
+.Lrt_write_text_next:
+    mov rax, qword ptr [rbp - 8]
+    movzx esi, byte ptr [rax]
+    test esi, esi
+    je .Lrt_write_text_end
+    add rax, 1
+    mov qword ptr [rbp - 8], rax
+    lea rdi, [rip + __stderr_file]
+    call __io_write
+    jmp .Lrt_write_text_next
+.Lrt_write_text_end:
+    leave
+    ret
+
+# rdi: a signed number, to stderr. Its digits are made last first, downwards from
+# [rbp - 16], and 20 is the most there can be. The smallest number negates to itself,
+# which is its magnitude when read as unsigned, and that is how 'div' reads it
+__write_number:
+    push rbp
+    mov rbp, rsp
+    sub rsp, 48
+    mov rax, rdi
+    test rax, rax
+    jns .Lrt_write_number_digits
+    neg rax
+    mov qword ptr [rbp - 8], rax
+    lea rdi, [rip + __stderr_file]
+    mov esi, 45
+    call __io_write
+    mov rax, qword ptr [rbp - 8]
+.Lrt_write_number_digits:
+    lea rsi, [rbp - 16]
+    mov ecx, 10
+.Lrt_write_number_digit:
+    xor edx, edx
+    div rcx
+    add edx, 48
+    sub rsi, 1
+    mov byte ptr [rsi], dl
+    test rax, rax
+    jne .Lrt_write_number_digit
+    mov qword ptr [rbp - 8], rsi
+.Lrt_write_number_next:
+    mov rax, qword ptr [rbp - 8]
+    lea rcx, [rbp - 16]
+    cmp rax, rcx
+    jae .Lrt_write_number_end
+    movzx esi, byte ptr [rax]
+    add rax, 1
+    mov qword ptr [rbp - 8], rax
+    lea rdi, [rip + __stderr_file]
+    call __io_write
+    jmp .Lrt_write_number_next
+.Lrt_write_number_end:
+    leave
+    ret
+
+# ---- memory
+
+# rdi: to, rsi: from, rdx: how many bytes. A byte at a time: the first goal is a correct
+# result. Upwards when 'to' is below 'from' and downwards otherwise, so that a byte is
+# never written before it is read, however the two overlap
+__copy:
+    cmp rdi, rsi
+    ja .Lrt_copy_down
+    xor ecx, ecx
+.Lrt_copy_up_next:
+    cmp rcx, rdx
+    jae .Lrt_copy_end
+    movzx eax, byte ptr [rsi + rcx]
+    mov byte ptr [rdi + rcx], al
+    add rcx, 1
+    jmp .Lrt_copy_up_next
+.Lrt_copy_down:
+    test rdx, rdx
+    je .Lrt_copy_end
+    sub rdx, 1
+    movzx eax, byte ptr [rsi + rdx]
+    mov byte ptr [rdi + rdx], al
+    jmp .Lrt_copy_down
+.Lrt_copy_end:
+    ret
 
 # ---- the allocator
 #
@@ -475,6 +580,10 @@ __floor:
 .section .rodata
 __out_of_memory:
     .asciz "out of memory"
+__index_text:
+    .asciz "index "
+__out_of_range_text:
+    .asciz " out of range for length "
 
 .data
 __stdin_file:

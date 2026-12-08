@@ -1,0 +1,8 @@
+# The last place is not the first one past the end.
+def main : i32
+    let numbers : i32[4]
+    let i = 3
+
+    numbers[i] = 11
+
+    return numbers[3]

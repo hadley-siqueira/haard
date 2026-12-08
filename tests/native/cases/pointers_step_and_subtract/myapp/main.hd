@@ -1,0 +1,27 @@
+# A pointer moves by its element's size, forwards and back, and two subtract to a count.
+struct Wide:
+    a : i64
+    b : i16
+
+def main : i32
+    let numbers : i16[4]
+    let walls : Wide[3]
+
+    numbers[0] = 1
+    numbers[1] = 2
+    numbers[2] = 3
+    numbers[3] = 4
+    walls[2].b = 50
+
+    let first = &numbers[0]
+    let third = first + 2
+    let back = third - 1
+    let far = &walls[2]
+    let near = &walls[0]
+    let total = (*third as i32) * 10 + (*back as i32) + ((far - near) as i32) * 100
+    let moved = near + 2
+
+    total = total + (moved->b as i32)
+    total = total + ((third - first) as i32)
+
+    return total % 251

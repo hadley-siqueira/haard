@@ -1,0 +1,14 @@
+# Unsigned, past the end.
+def at : i32
+    @n : u8
+
+    let numbers : i32[4]
+
+    numbers[0] = 1
+
+    return numbers[n]
+
+def main : i32
+    let n : u8 = 200
+
+    return at(n)

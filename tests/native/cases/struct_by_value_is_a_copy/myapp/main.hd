@@ -1,0 +1,38 @@
+# Given by value and given back by value: the callee's changes stay its own, and what
+# comes back is its own too. By reference and by pointer they reach the original.
+struct Pair:
+    left : i32
+    right : i64
+
+def changed : Pair
+    @given : Pair
+
+    given.left = given.left + 1
+    given.right = given.right + 2
+
+    return given
+
+def through_reference : void
+    @given : Pair&
+
+    given.left = given.left * 2
+
+def through_pointer : void
+    @given : Pair*
+
+    given->right = given->right * 3
+
+def main : i32
+    let a : Pair
+
+    a.left = 10
+    a.right = 20
+
+    let b = changed(a)
+
+    through_reference(a)
+    through_pointer(&b)
+
+    let total = (a.left as i64) + a.right * 2 + (b.left as i64) * 3 + b.right * 5
+
+    return (total % 251) as i32

@@ -1,0 +1,15 @@
+# What the layout says: with padding, nested, arrays, and a pointer.
+struct Mixed:
+    a : i8
+    b : i64
+    c : i16
+
+struct Holder:
+    m : Mixed
+    n : i8
+
+def main : i32
+    let total = sizeof(i8) + sizeof(i16) * 2 + sizeof(i64) * 3 + sizeof(Mixed) * 5
+    let more = sizeof(Holder) * 7 + sizeof(i32*) * 11
+
+    return ((total + more) % 251) as i32

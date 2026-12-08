@@ -276,6 +276,12 @@ bool X8664Writer::write_instruction(IrFunction& function, IrInstId id) {
 
         return true;
 
+    case IR_SIZE:
+        line("mov rax, " + std::to_string(layouts.size_of(inst.type)));
+        store_result(inst);
+
+        return true;
+
     case IR_ADD:
     case IR_SUB:
     case IR_MUL:
@@ -323,6 +329,7 @@ bool X8664Writer::write_instruction(IrFunction& function, IrInstId id) {
 
     case IR_TRUNC:
     case IR_ZEXT:
+    case IR_PTRTOINT:
         load("rax", inst.a);
         mask(width_of(inst.type));
         store_result(inst);
@@ -403,6 +410,60 @@ bool X8664Writer::write_instruction(IrFunction& function, IrInstId id) {
         }
 
         return true;
+
+    // an overlap is allowed, as for memmove, so it goes to the runtime
+    case IR_COPY:
+        load("rdi", inst.a);
+        load("rsi", inst.b);
+        line("mov rdx, " + std::to_string(layouts.size_of(inst.type)));
+        line("call __copy");
+
+        return true;
+
+    case IR_FIELD:
+        load("rax", inst.a);
+        line("add rax, "
+             + std::to_string(layouts.get_layout(inst.type)->offsets[inst.extra]));
+        store_result(inst);
+
+        return true;
+
+    // the index is read as signed, as a pointer may step back. The lowerer widens
+    // every index to 64 bits, so a narrower one is refused, not written unproven
+    case IR_INDEX:
+        if (width_of(function.get(IrValueId{inst.b}).type) != 64) {
+            return refuse("an index narrower than 64 bits");
+        }
+
+        load("rax", inst.a);
+        load("rcx", inst.b);
+        line("mov rdx, " + std::to_string(layouts.size_of(inst.type)));
+        line("imul rcx, rdx");
+        line("add rax, rcx");
+        store_result(inst);
+
+        return true;
+
+    // a negative index is a very large one when compared unsigned. 64 bits only, as
+    // for 'index'
+    case IR_CHECK_INDEX: {
+        if (width_of(inst.type) != 64) {
+            return refuse("a check_index narrower than 64 bits");
+        }
+
+        std::string in_range = fresh_label();
+
+        load("rax", inst.a);
+        load("rcx", inst.b);
+        line("cmp rax, rcx");
+        line("jb " + in_range);
+        line("mov rdi, rax");
+        line("mov rsi, rcx");
+        line("call __index_failed");
+        text << in_range << ":\n";
+
+        return true;
+    }
 
     case IR_CALL:
         return write_call(function, id);

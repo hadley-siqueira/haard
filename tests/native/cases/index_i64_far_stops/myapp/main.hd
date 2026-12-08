@@ -1,0 +1,14 @@
+# A 64-bit index past everything 32 bits can say.
+def at : i32
+    @n : i64
+
+    let numbers : i32[4]
+
+    numbers[0] = 1
+
+    return numbers[n]
+
+def main : i32
+    let n : i64 = 5000000000
+
+    return at(n)
