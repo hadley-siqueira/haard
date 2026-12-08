@@ -28,11 +28,11 @@ case `a_derived_class_is_its_base_by_reference`).
 
 The assembler and the runtime of record 0084 are built, in `toolchain/`, x86-64 only (steps 1
 and 2 of the record's order), and in `make check`. Step 3, the back end in `hdc`, is under way:
-parts 1 to 3 of 6 are built (whole numbers, locals, `if`, loops, calls; memory; globals,
-text, `new` and `delete`), and part 4 is next: classes, vtables, enums, tuples, closures,
-function values. Two sabotages of part 3 (a relocation written wrong) have to be run again
-there, since only `vcall` reads a vtable. `tests/native` prints what is left (79 programs,
-mostly `vcall`). The other choice is a round of the small bugs of section 1.
+parts 1 to 4 of 6 are built (whole numbers, locals, `if`, loops, calls; memory; globals,
+text, `new` and `delete`; classes, vtables, closures, function values), and part 5 is next:
+floats and conversions, which are all of the 13 programs `tests/native` lists as left.
+Part 4 found item 15 of section 1, a bug of the IR path. The other choice is a round of the
+small bugs of section 1.
 
 ## 1. Bugs and gaps: the front end and the C++ path
 
@@ -93,6 +93,15 @@ mostly `vcall`). The other choice is a round of the small bugs of section 1.
     is *not lowered yet: the conversion 'as'* through the IR, so the two paths disagree on what
     is a program. Found 2026-11-05 writing `tests/native`.
 
+15. **A class's pointer given as its struct base's pointer is not moved by the IR.** A class
+    over a struct (record 0065) has its vtable pointer first and the struct at offset 8, so
+    `Cube*` to `Point*` has to add 8, as C++ does. The lowerer does it for a method's
+    receiver (`cube.sum()`), and not for an argument, a `let p : Point* = s`, an assignment
+    or a `return`: each reads the vtable pointer as `x`. Between classes the offset is 0, which
+    is why nothing showed it before. There is no one place where the lowerer applies an
+    implicit conversion, so a fix has to find every site (references and comparisons too).
+    Found 2026-12-08 by a case of `tests/native`, step 3 part 4 of record 0084.
+
 ## 2. Decided, not built
 
 1. **`volatile`** (answer 11b): library intrinsics
@@ -104,7 +113,7 @@ mostly `vcall`). The other choice is a round of the small bugs of section 1.
 2. **The native back ends** (record 0084, questions 71-77 and ten more): `hdc` writes
    text, `hasm` makes a static ELF, x86-64 Linux first, direct system calls, no C. The
    first goal is a correct result, not speed. **Steps 1 and 2 of 6 are built** (`toolchain/`,
-   2026-11-05), and step 3 is under way, parts 1 to 3 of 6 built. Left: the rest of the
+   2026-11-05), and step 3 is under way, parts 1 to 4 of 6 built. Left: the rest of the
    back end in `hdc`, the bootstrap's steps, ARM64 and the processor, debug information.
    How a label names its root is still to be spelled.
 3. **PIE as the default on Linux, before a public version** (question 77). The first

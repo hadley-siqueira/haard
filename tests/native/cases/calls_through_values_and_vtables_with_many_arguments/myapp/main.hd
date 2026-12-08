@@ -1,0 +1,67 @@
+# Past six arguments the rest go on the stack, and a call through a function value or
+# a vtable finds its callee after they are all in place: eight arguments through each,
+# every one weighed differently so that any two swapped change the answer.
+def weigh : i64
+    @a : i64
+    @b : i64
+    @c : i64
+    @d : i64
+    @e : i64
+    @f : i64
+    @g : i64
+    @h : i64
+
+    return a + 2 * b + 3 * c + 5 * d + 7 * e + 11 * f + 13 * g + 17 * h
+
+class Scale:
+    by : i64
+
+    def weigh : i64
+        @a : i64
+        @b : i64
+        @c : i64
+        @d : i64
+        @e : i64
+        @f : i64
+        @g : i64
+
+        return by * (a + 2 * b + 3 * c + 5 * d + 7 * e + 11 * f + 13 * g)
+
+class Double(Scale):
+    def weigh : i64
+        @a : i64
+        @b : i64
+        @c : i64
+        @d : i64
+        @e : i64
+        @f : i64
+        @g : i64
+
+        return 2 * by * (a + 2 * b + 3 * c + 5 * d + 7 * e + 11 * f + 13 * g)
+
+def through : i64
+    @s : Scale*
+    return s.weigh(1, 2, 3, 4, 5, 6, 7)
+
+def main : i32
+    let result = 0
+    let f : (i64, i64, i64, i64, i64, i64, i64, i64) -> i64 = weigh
+
+    # 1 + 4 + 9 + 20 + 35 + 66 + 91 + 136
+    if f(1, 2, 3, 4, 5, 6, 7, 8) == 362:
+        result += 1
+
+    let plain = new Scale
+    let twice = new Double
+
+    plain.by = 1
+    twice.by = 1
+
+    # 1 + 4 + 9 + 20 + 35 + 66 + 91
+    if through(plain) == 226 and through(twice) == 452:
+        result += 2
+
+    delete plain
+    delete twice
+
+    return result

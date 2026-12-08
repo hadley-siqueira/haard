@@ -167,7 +167,7 @@ each with programs running:
    `check_index`.
 3. **Built.** Globals, text, `new` and `delete`: the first `println`. Finalisers run last
    built first, across modules too, which `globals_end_last_built_first` checks.
-4. Classes, vtables, enums, tuples, closures, function values.
+4. **Built.** Classes, vtables, enums, tuples, closures, function values.
 5. Floats and conversions.
 6. All of `tests/emitter` and `tests/programs`.
 
@@ -176,8 +176,10 @@ interpreter holds it, and an instruction works in 64 bits and cuts the result to
 So the rules of each width are the interpreter's, and x86-64's partial registers never come
 up. An instruction no program can reach yet is refused by name, not written and left unproven:
 today `smulhi`, `umulhi`, `inttoptr`, `abort` (the lowerer makes none: a program stops
-through a call), a block taking arguments, and an `index` or a `check_index` narrower than
-64 bits, which the IR allows and the lowerer never makes (it widens every index first).
+through a call), a block taking arguments, an `index` or a `check_index` narrower than
+64 bits, which the IR allows and the lowerer never makes (it widens every index first), and
+a `downcast` that moves the pointer (the lowerer casts down only between classes, and a
+class is at offset 0 of the class deriving from it).
 
 **What part 2 built.** A struct passes through a hidden pointer already in the IR, so by value
 needs nothing of the writer. `copy` calls the runtime's `__copy`, a byte at a time and in the
@@ -198,14 +200,27 @@ undefined on the C++ path), zeroed data in `.data`, and an alignment, which x86-
 forgives. Of the four green, the `abort` no program reaches was removed, as was a branch
 for a zeroed datum with an address in it, which the lowerer never makes. **Two stay green until part 4**: a
 relocation written as zero, or eight bytes read as four. Relocations are only in vtables
-and descriptors, which only `vcall` reads; run them again there.
+and descriptors, which only `vcall` reads; run them again there. (Part 4 did: both red.)
+
+**What part 4 built.** `vcall` reads the vtable at the receiver's offset 0, the first
+argument, and calls its slot; `call_indirect` calls the value. Both find the callee in
+`r11` after every argument is in place, the stack's included. `upcast` adds the offsets of
+the bases between the two classes, which is not 0 only past a class over a struct (record
+0065), where the vtable pointer comes first. Enums, tuples and closures needed nothing
+more. 137 programs run natively, and the 13 left are all floats. Two cases in
+`tests/native/cases`. Of ten sabotages, two were a downcast that moves, whose code became
+the refusal above; the upcast's three were run again on the new code, and all came back
+red but one, an upcast subtracting instead of adding, until two objects side by side
+showed it, since a wrong offset written and read the same way cancels out. The case found a bug of the IR path, not of the
+back end: a class's pointer given where its struct base's is asked is not moved
+(`docs/PENDING.md`, section 1).
 
 ## The order
 
 1. **Built.** The assembler in Haard for x86-64, refusing what it does not know, with `as`
    as the oracle in its tests.
 2. **Built.** The natives and `_start`, with a small program running with no C.
-3. **Under way, parts 1 to 3 of 6.** The back end in `hdc`, running `tests/emitter` natively as a
+3. **Under way, parts 1 to 4 of 6.** The back end in `hdc`, running `tests/emitter` natively as a
    third path beside C++ and the IR, which are its oracle.
 4. The bootstrap's steps 2 and 3.
 5. ARM64, then the processor, through the same tool.

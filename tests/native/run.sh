@@ -138,7 +138,8 @@ project() {
 ending_of() {
     local binary=$1 directory=$2 input=/dev/null printed code place
 
-    [ -f "$directory/stdin" ] && input=$directory/stdin
+    # absolute, since the program runs in a directory of its own
+    [ -f "$directory/stdin" ] && input=$(cd "$directory" && pwd)/stdin
 
     place=$(mktemp -d "$build/run.XXXXXX")
     printed=$(cd "$place" && timeout "$limit" "$binary" < "$input" 2>&1)

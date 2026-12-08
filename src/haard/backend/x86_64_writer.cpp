@@ -528,7 +528,39 @@ bool X8664Writer::write_instruction(IrFunction& function, IrInstId id) {
     }
 
     case IR_CALL:
+    case IR_CALL_INDIRECT:
+    case IR_VCALL:
         return write_call(function, id);
+
+    // a base is at the offset its layout gives in each class between the two.
+    // The lowerer casts down only from a class to a class below it, and a class
+    // is at offset 0 of a class deriving from it, so a downcast that moves is
+    // refused, not written unproven
+    case IR_UPCAST:
+    case IR_DOWNCAST: {
+        IrTypeId derived = opcode == IR_UPCAST ? inst.type : IrTypeId{inst.extra};
+        IrTypeId base = opcode == IR_UPCAST ? IrTypeId{inst.extra} : inst.type;
+        u64 offset = 0;
+
+        for (IrTypeId at = derived; at.index != base.index;
+             at = program->get_types()->get_aggregate(at)->base) {
+            offset += layouts.get_layout(at)->base_offset;
+        }
+
+        if (opcode == IR_DOWNCAST && offset != 0) {
+            return refuse("a downcast that moves the pointer");
+        }
+
+        load("rax", inst.a);
+
+        if (offset != 0) {
+            line("add rax, " + std::to_string(offset));
+        }
+
+        store_result(inst);
+
+        return true;
+    }
 
     case IR_BR:
         if (function.get(id).pool_count > 0) {
@@ -768,10 +800,13 @@ void X8664Writer::write_comparison(const IrInst& inst, u32 width) {
 }
 
 // the stack's arguments first, the last of them pushed first, and then the
-// registers, so that nothing loading one is in the way of another
+// registers, so that nothing loading one is in the way of another. A call
+// through a value or a vtable finds its callee last, in r11, which no argument
+// uses: a vtable is at the receiver's offset 0, and the receiver is the first
+// argument
 bool X8664Writer::write_call(IrFunction& function, IrInstId id) {
     const IrInst& inst = function.get(id);
-    IrObject& callee = program->get_object({inst.extra});
+    IrOpcode opcode = (IrOpcode) inst.opcode;
     std::vector<u32> arguments = function.pool_of(id);
     u32 on_stack = 0;
 
@@ -795,7 +830,15 @@ bool X8664Writer::write_call(IrFunction& function, IrInstId id) {
         load(ARGUMENTS[i], arguments[i]);
     }
 
-    line("call " + quoted(callee.name));
+    if (opcode == IR_CALL) {
+        line("call " + quoted(program->get_object({inst.extra}).name));
+    } else if (opcode == IR_CALL_INDIRECT) {
+        load("r11", inst.a);
+        line("call r11");
+    } else {
+        line("mov r11, qword ptr [rdi]");
+        line("call qword ptr [r11 + " + std::to_string(inst.extra * 8) + "]");
+    }
 
     if (on_stack > 0) {
         line("add rsp, " + std::to_string(on_stack * 8));

@@ -1,0 +1,99 @@
+# A method is found through the vtable of what the object is, not of what the pointer
+# says: three classes deep, one of them over a struct, which sits after the vtable
+# pointer, so the struct's own method is given a pointer moved past it. Deleting
+# through the top class runs the whole chain of destructors. The exit status adds up
+# one bit per thing that held.
+#
+# Two cubes side by side tell a pointer moved the right way from one moved the wrong
+# way, which would write the struct of the second over the end of the first.
+#
+# A Cube* given where a Point* is asked is not moved by the IR path (docs/PENDING.md),
+# so the struct is reached here through its method only.
+struct Point:
+    x : i32
+    y : i32
+
+    def sum : i32
+        return x + y
+
+class Shape(Point):
+    def area : i32
+        return 1
+
+    def name : i32
+        return 10
+
+class Square(Shape):
+    side : i32
+
+    def area : i32
+        return side * side
+
+class Cube(Square):
+    def area : i32
+        return 6 * side * side
+
+    def name : i32
+        return 30
+
+let ended = 0
+
+class Counted:
+    def destroy : void
+        ended = ended + 1
+
+class Counted2(Counted):
+    def destroy : void
+        ended = ended + 10
+
+def area_of : i32
+    @s : Shape*
+    return s.area()
+
+def name_of : i32
+    @s : Shape*
+    return s.name()
+
+def main : i32
+    let result = 0
+    let shape = new Shape
+    let square = new Square
+    let cube = new Cube
+
+    square.side = 3
+    cube.side = 2
+
+    if area_of(shape) == 1 and area_of(square) == 9 and area_of(cube) == 24:
+        result += 1
+
+    if name_of(shape) == 10 and name_of(square) == 10 and name_of(cube) == 30:
+        result += 2
+
+    cube.x = 4
+    cube.y = 5
+
+    if cube.sum() == 9:
+        result += 4
+
+    let cubes : Cube[2]
+
+    cubes[0].side = 2
+    cubes[1].side = 1
+    cubes[1].x = 7
+    cubes[1].y = 8
+
+    if cubes[0].area() == 24 and cubes[1].sum() == 15 and cubes[1].area() == 6:
+        result += 16
+
+    let counted : Counted* = new Counted2
+
+    delete counted
+
+    if ended == 11:
+        result += 8
+
+    delete shape
+    delete square
+    delete cube
+
+    return result
