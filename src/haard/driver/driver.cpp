@@ -28,7 +28,9 @@ int Driver::run(int argc, char* argv[]) {
         return 0;
     }
 
-    if (path.size() == 0) {
+    // the runtime alone, which its own tests assemble with programs written
+    // by hand
+    if (path.size() == 0 && !(runtime.size() > 0 && emit_asm)) {
         std::cerr << program << ": no input file\n";
         print_usage(std::cerr);
         return 2;
@@ -106,6 +108,13 @@ bool Driver::read_arguments(int argc, char* argv[]) {
             }
 
             roots = argv[++i];
+        } else if (argument == "--runtime") {
+            if (i + 1 >= argc) {
+                std::cerr << program << ": --runtime needs its directory\n";
+                return false;
+            }
+
+            runtime = argv[++i];
         } else if (argument.size() > 0 && argument[0] == '-') {
             std::cerr << program << ": unknown option '" << argument << "'\n";
             return false;
@@ -136,7 +145,9 @@ void Driver::print_usage(std::ostream& out) {
         << "                      Without it, the nearest one at or above the\n"
         << "                      input file is used\n"
         << "      --roots <file>  the roots table. Without it the imports of\n"
-        << "                      the input file are not followed\n";
+        << "                      the input file are not followed\n"
+        << "      --runtime <dir> the runtime, compiled with the program for\n"
+        << "                      --emit-asm; with no input file, it alone\n";
 }
 
 // Everything after the command line belongs to the Compilation: it loads the
@@ -152,7 +163,7 @@ int Driver::compile() {
     // is about **imports** -- those never search -- and this is one file
     // found once, before any of that starts. The same discipline that keeps
     // getenv here keeps this here
-    if (package.size() == 0 && roots.size() == 0) {
+    if (package.size() == 0 && roots.size() == 0 && path.size() > 0) {
         package = manifest_above(path);
     }
 
@@ -171,6 +182,17 @@ int Driver::compile() {
     if (roots.size() > 0 && !compilation.set_roots(roots)) {
         std::cerr << program << ": " << compilation.get_error() << '\n';
         return 2;
+    }
+
+    // the native path's own floor: the C++ path stands on libc, and the
+    // runtime's natives would reach nothing there
+    if (runtime.size() > 0 && (emit_cpp || emit_ir || !emit_asm)) {
+        std::cerr << program << ": --runtime goes with --emit-asm alone\n";
+        return 2;
+    }
+
+    if (runtime.size() > 0) {
+        compilation.set_runtime(runtime);
     }
 
     // the printer's subject is the file the parser read, so nothing after the
@@ -251,6 +273,7 @@ int Driver::compile() {
 
         writer.set_program(&ir);
         writer.set_target(&target);
+        writer.set_entry_points(path.size() > 0);
 
         if (!writer.write(std::cout)) {
             std::cerr << program << ": " << writer.get_error() << '\n';

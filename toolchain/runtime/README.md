@@ -1,11 +1,23 @@
 # The runtime
 
-What a native Haard program stands on, where the C++ path has libc (record 0084).
-`x86_64_linux.s` is assembled together with what `hdc` writes:
+What a native Haard program stands on, where the C++ path has libc (record 0084). It is
+moving to Haard, a part at a time: the `.hd` files here are a package of their own, which
+`hdc` compiles with the program, and `x86_64_linux.s` is what is still assembly, which
+`hasm` takes with what `hdc` writes:
 
 ```
+hdc --runtime toolchain/runtime --emit-asm program.hd > program.s
 hasm x86_64_linux.s program.s -o program
 ```
+
+**The Haard half.** Its modules are under a root named `runtime`, which sees only itself:
+no `std` and no prelude, since the runtime is below them. Nothing imports it. A free
+function named `__` something keeps that name as its label, which is how the call a
+program makes to a native finds it, and every such function goes in, as `main` does.
+The functions of `runtime.native` are natives, as those of `std.low_io` are (record
+0030): what the Haard half stands on in assembly. `hdc --runtime <dir> --emit-asm` with no
+input file writes the Haard half alone, without `__before_main` and `__after_main`, for the
+tests below. Today it is `memory.hd`, with `__copy`.
 
 Nothing but the kernel is below it: no libc, and system calls directly.
 
@@ -27,8 +39,8 @@ start with `.Lrt` or `__`.
 `__io_open_read`, `__io_open_write`, `__io_read`, `__io_at_end`, `__io_write`,
 `__io_close`, `__io_flush`, `__io_stdin`, `__io_stdout`, `__io_stderr`, `__abort`, `__alloc`,
 `__free` and `__floor`, as `std.low_io` and the IR name them; `__abort_with`, for a
-message then a stop; `__index_failed`, for an index out of range; and `__copy`, for a copy
-that may overlap. `__pow` is not here: it becomes Haard (record 0084), and until then a
+message then a stop; `__index_failed`, for an index out of range; and `__copy`, in Haard,
+for a copy that may overlap. `__pow` is not here: it becomes Haard (record 0084), and until then a
 program that uses it is told its label is not defined.
 
 **Output follows C's stdio**, since the C++ path is its oracle. `stdout` goes by the
@@ -44,8 +56,8 @@ freed. A freed small block never goes back to the kernel. Running out stops with
 
 ## The tests
 
-`tests/run.sh` runs programs written by hand, and `as` and `ld` judge the runtime's bytes
-as an oracle. Each program runs under a time limit and a file size limit: a wrong one tends
+`tests/run.sh` runs programs written by hand, assembled with both halves (the Haard one
+written alone by `hdc` first), and `as` and `ld` judge the runtime's bytes as an oracle. Each program runs under a time limit and a file size limit: a wrong one tends
 to loop writing, and would otherwise fill the disk.
 
 **Not proven by a case**: going on after a partial write, which nothing simple provokes.

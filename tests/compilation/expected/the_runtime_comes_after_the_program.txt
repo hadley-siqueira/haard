@@ -1,0 +1,19 @@
+modules:
+    0 app.main  app/main.hd
+        depends on 3 std.io
+        declares main
+    1 runtime.memory  runtime/memory.hd
+        imports runtime.native
+        depends on 2 runtime.native
+        declares __copy
+    2 runtime.native  runtime/native.hd
+        declares __syscall
+    3 std.io  std/io.hd
+        declares println
+--- parsed alone: every module matches
+diagnostics:
+error: cannot find 'println' in this scope
+  --> runtime/memory.hd:10:5
+   |
+10 |     println("copying")
+   |     ^^^^^^^

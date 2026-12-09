@@ -1,0 +1,4 @@
+# what the prelude gives every module of the program
+def println : void
+    @text : char*
+    pass

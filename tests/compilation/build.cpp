@@ -140,6 +140,12 @@ int main(int argc, char* argv[]) {
         return 0;
     }
 
+    // record 0084: a case with a 'runtime' directory compiles it with the
+    // program, as 'hdc --runtime' does
+    if (std::filesystem::is_directory(directory / "runtime")) {
+        compilation.set_runtime(directory / "runtime");
+    }
+
     // a case that writes this file asks for what '--pretty-print' asks for:
     // scan, parse, and run nothing after. The golden then shows one module and
     // no diagnostics, because following an import and resolving a name are
@@ -152,7 +158,10 @@ int main(int argc, char* argv[]) {
     std::string entry;
 
     std::getline(entry_file, entry);
-    compilation.build(directory / entry);
+
+    // an entry file with an empty line is the runtime alone
+    compilation.build(entry.empty() ? std::filesystem::path()
+                                    : directory / entry);
 
     std::cout << "modules:\n";
 
@@ -204,7 +213,16 @@ int main(int argc, char* argv[]) {
     }
 
     if (compilation.get_error().size() > 0) {
-        std::cout << "error: " << compilation.get_error() << '\n';
+        std::string text = compilation.get_error();
+        std::string prefix = directory.string() + "/";
+        size_t at = text.find(prefix);
+
+        // a path the case named, spelled as the command line spelled it
+        if (at != std::string::npos) {
+            text.erase(at, prefix.size());
+        }
+
+        std::cout << "error: " << text << '\n';
     }
 
     // every tree the loop built, against the same file parsed on its own

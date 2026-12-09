@@ -1,0 +1,4 @@
+# The program, which is module 0 though the runtime is compiled with it
+def main : i32
+    println("hello")
+    return 0

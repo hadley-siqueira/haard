@@ -1,0 +1,10 @@
+# The runtime with no program, which its own tests compile: module 0 is the
+# first of its files, sorted
+import runtime.native
+
+def __copy : void
+    @to : u8*
+    @from : u8*
+    @count : usize
+
+    __syscall(1, 0, 0, 0, 0, 0, 0)

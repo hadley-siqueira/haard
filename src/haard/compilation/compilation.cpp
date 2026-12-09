@@ -17,6 +17,7 @@ using namespace haard;
 
 Compilation::Compilation() {
     has_table = false;
+    runtime_root = INVALID_ROOT;
     parsing_only = false;
 }
 
@@ -52,10 +53,19 @@ const std::string& Compilation::get_error() {
     return error;
 }
 
+void Compilation::set_runtime(const std::filesystem::path& directory) {
+    runtime_root = finder.open_root("runtime", directory);
+    runtime_directory = directory;
+}
+
+u32 Compilation::get_runtime_root() {
+    return runtime_root;
+}
+
 bool Compilation::build(const std::filesystem::path& entry) {
     u32 root = INVALID_ROOT;
 
-    if (has_table) {
+    if (has_table && !entry.empty()) {
         root = finder.root_of_file(entry);
 
         if (root == INVALID_ROOT) {
@@ -65,7 +75,29 @@ bool Compilation::build(const std::filesystem::path& entry) {
         }
     }
 
-    intern(entry, root);
+    // the runtime's files first found and then interned after the entry, so
+    // module 0 is still the program's. Nothing imports the runtime: what it
+    // gives is called by name, as a native
+    std::vector<std::filesystem::path> runtime;
+
+    if (runtime_root != INVALID_ROOT) {
+        FindResult found = finder.find_all(runtime_root, "runtime");
+
+        if (found.status != FIND_OK || found.files.empty()) {
+            error = "the runtime has no module in " + runtime_directory.string();
+            return false;
+        }
+
+        runtime = found.files;
+    }
+
+    if (!entry.empty()) {
+        intern(entry, root);
+    }
+
+    for (const std::filesystem::path& file : runtime) {
+        intern(file, runtime_root);
+    }
 
     // the list grows while it is walked, and that is the loop: everything an
     // import reached is appended and will be visited in its turn
@@ -263,6 +295,11 @@ void Compilation::resolve_imports(u32 index) {
 // No alias, so 'resolve_qualified' never sees these -- an alias is something
 // record 0008 makes the author write, and nobody wrote this
 void Compilation::add_prelude(u32 index) {
+    if (modules[index]->get_root() == runtime_root
+        && runtime_root != INVALID_ROOT) {
+        return;
+    }
+
     for (const PreludeImport& entry : finder.get_prelude()) {
         // may append to 'modules', which is the list the build loop is
         // walking: a prelude module is discovered here exactly the way an

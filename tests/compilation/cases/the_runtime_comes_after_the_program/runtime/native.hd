@@ -1,0 +1,10 @@
+# what the runtime stands on in assembly
+def __syscall : i64
+    @number : i64
+    @a : i64
+    @b : i64
+    @c : i64
+    @d : i64
+    @e : i64
+    @f : i64
+    pass

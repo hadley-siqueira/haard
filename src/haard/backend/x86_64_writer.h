@@ -31,6 +31,11 @@ namespace haard {
             void set_program(IrProgram* program);
             void set_target(const Target* target);
 
+            // whether '__before_main' and '__after_main' are written, which
+            // they are but for the runtime written alone: its tests are
+            // programs written by hand, and those write their own
+            void set_entry_points(bool written);
+
             // the whole program. False, with nothing written and the reason
             // in get_error, when something in it is not written yet
             bool write(std::ostream& out);
@@ -87,6 +92,7 @@ namespace haard {
             u32 current;
             u32 frame_size;
             std::map<u32, u32> slot_offsets;
+            bool entry_points;
             u32 fresh;
     };
 }

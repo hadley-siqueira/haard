@@ -1,0 +1,7 @@
+# A library of the program's that happens to be named 'runtime': its module
+# 'runtime.native' is an ordinary one, and a 'pass' there is a body that does
+# not give back what it promised
+import runtime.native
+
+def main : i32
+    return value()

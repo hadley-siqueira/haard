@@ -177,6 +177,22 @@ it is. The allocator cannot use `new`, and nothing there may depend on a global 
   the allocator; the files and their buffers; `__abort`, `__abort_with`, `__index_failed`
   and their messages; `__copy`; `__floor`; and last `__pow`, the one program left.
 
+**What the delivery built** (2026-12-09). `hdc --runtime <dir>` opens a root named
+`runtime` on that directory and interns its every module after the program's, so module 0
+is still the program's; the root sees only itself and gets no prelude. The lowerer takes
+every `__` function of it as a root, as it takes `main`, and writes it under its bare name;
+`runtime.native`'s functions are natives, and the statement checker lets their `pass`
+bodies be, as it does `std.low_io`'s, only in the runtime's root. With no input file,
+`hdc` writes the runtime alone, without `__before_main` and `__after_main`, which the
+runtime's own tests assemble with programs written by hand. `--runtime` goes with
+`--emit-asm` alone. The first function moved is `__copy`, in `toolchain/runtime/memory.hd`.
+Four cases in `tests/compilation` (the order of the modules, no prelude, the runtime alone,
+a runtime with no module, and a program's own module named `runtime.native`, which is not
+one), and the driver's refusal checked in `tests/native`. Twelve sabotages, all red. It
+found a bug of the lowering that had been waiting: five functions held a reference into
+the list of signatures across a call that may add one, and declaring the runtime first made
+the list grow there. They hold a copy now.
+
 ## How step 3 goes
 
 `src/haard/backend/x86_64_writer.cpp`, by `hdc --emit-asm`, judged by `tests/native`. The order,

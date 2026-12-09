@@ -1,0 +1,16 @@
+modules:
+    0 app.main  app/main.hd
+        imports runtime.native
+        depends on 2 runtime.native
+        declares main
+    1 runtime.native  runtime/native.hd
+        declares __syscall
+    2 runtime.native  fake/native.hd
+        declares value
+--- parsed alone: every module matches
+diagnostics:
+error: 'value' can reach its end without giving back i32
+ --> fake/native.hd:1:5
+  |
+1 | def value : i32
+  |     ^^^^^

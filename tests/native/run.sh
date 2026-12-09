@@ -25,6 +25,7 @@ build=${TMPDIR:-/tmp}/haard-native-tests
 hdc=$here/$root/build/hdc
 hasm=$here/$root/toolchain/hasm/build/hasm
 runtime=$here/$root/toolchain/runtime/x86_64_linux.s
+runtime_haard=$here/$root/toolchain/runtime
 
 sources=(
     "$root/src/haard/token/token.cpp"
@@ -160,7 +161,7 @@ native_build() {
 
     project "$directory"
 
-    if ! err=$("$hdc" "${options[@]}" --emit-asm "$directory/$entry" 2>&1 > "$build/$name.s"); then
+    if ! err=$("$hdc" "${options[@]}" --runtime "$runtime_haard" --emit-asm "$directory/$entry" 2>&1 > "$build/$name.s"); then
         if printf '%s' "$err" | grep -q 'does not write'; then
             printf '%s\n' "$err" | sed 's/^[^:]*: the native back end does not write //; s/ yet$//' >> "$build/reasons"
             known=$((known + 1))
@@ -285,6 +286,19 @@ $want"
     fi
 
     against_golden "programs/$name" "$directory" "programs-$name" "$want"
+done
+
+# ---- the runtime belongs to the native path alone (record 0084): the C++ path
+# stands on libc, and the runtime's natives would reach nothing there
+
+for asked in --emit-cpp --emit-ir; do
+    if err=$("$hdc" --runtime "$runtime_haard" $asked cases/recursion/myapp/main.hd 2>&1 > /dev/null); then
+        fail "the driver: --runtime with $asked was taken"
+    elif ! printf '%s' "$err" | grep -q -- '--runtime goes with --emit-asm alone'; then
+        fail "the driver: --runtime with $asked was refused otherwise" "$err"
+    else
+        passed=$((passed + 1))
+    fi
 done
 
 printf 'native: %d passed, %d failed, %d not written yet\n' "$passed" "$failed" "$known"

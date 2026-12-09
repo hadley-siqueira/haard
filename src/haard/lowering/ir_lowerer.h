@@ -280,6 +280,12 @@ namespace haard {
 
             // a name no other object has: a clone or an overload of a
             // function, a global, shares one
+            // whether this module is one of the runtime's (record 0084)
+            bool in_runtime(u32 module);
+
+            // every function the runtime gives, as roots (record 0084)
+            bool declare_runtime();
+
             std::string unique(const std::string& name);
             bool verify(const std::string& when);
             bool is_generic(u32 module, u32 declaration);

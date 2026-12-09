@@ -1,0 +1,11 @@
+# A module of the runtime: it reaches another of the runtime's own by its
+# root's name, and is given no prelude, so 'println' is a name it does not know
+import runtime.native
+
+def __copy : void
+    @to : u8*
+    @from : u8*
+    @count : usize
+
+    println("copying")
+    __syscall(1, 0, 0, 0, 0, 0, 0)

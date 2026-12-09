@@ -194,29 +194,7 @@ __write_number:
 
 # ---- memory
 
-# rdi: to, rsi: from, rdx: how many bytes. A byte at a time: the first goal is a correct
-# result. Upwards when 'to' is below 'from' and downwards otherwise, so that a byte is
-# never written before it is read, however the two overlap
-__copy:
-    cmp rdi, rsi
-    ja .Lrt_copy_down
-    xor ecx, ecx
-.Lrt_copy_up_next:
-    cmp rcx, rdx
-    jae .Lrt_copy_end
-    movzx eax, byte ptr [rsi + rcx]
-    mov byte ptr [rdi + rcx], al
-    add rcx, 1
-    jmp .Lrt_copy_up_next
-.Lrt_copy_down:
-    test rdx, rdx
-    je .Lrt_copy_end
-    sub rdx, 1
-    movzx eax, byte ptr [rsi + rdx]
-    mov byte ptr [rdi + rdx], al
-    jmp .Lrt_copy_down
-.Lrt_copy_end:
-    ret
+# __copy is Haard now, in memory.hd
 
 # ---- the allocator
 #

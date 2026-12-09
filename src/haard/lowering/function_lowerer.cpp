@@ -39,7 +39,7 @@ bool FunctionLowerer::lower(u32 module, u32 node, IrObjectId function) {
     u32 own = this->module->get_symbols()->candidate_of(node);
     std::vector<u32> written = signature_of(module, own);
     u8 shape = owner->shape_of(function);
-    const IrSignature& taken =
+    IrSignature taken =
         program->get_signature(program->get_function(function).signature);
     IrTypeId pointer = program->get_types()->pointer(IR_SPACE_GENERIC);
     u32 first = 0;
@@ -346,7 +346,7 @@ bool FunctionLowerer::lower_structor(const StructorJob& job) {
         prepare(object, job.type);
 
         if (job.init != 0 && !failed) {
-            const IrSignature& taken =
+            IrSignature taken =
                 program->get_signature(program->get_function(job.function)
                                            .signature);
             std::vector<IrValueId> values = {object};
@@ -2061,7 +2061,10 @@ bool FunctionLowerer::lower_adapter(const AdapterJob& job) {
     begin(job.module, job.function);
     here = at(owning->get_symbols()->get_candidate(job.candidate)->ast_node);
 
-    const IrSignature& taken =
+    // a copy, and in every lowering function that holds one: function_of below
+    // may declare the target, which adds a signature, and a reference into the
+    // list is left dangling when it grows. Found by declaring the runtime first
+    IrSignature taken =
         program->get_signature(program->get_function(job.function).signature);
     IrObjectId target = function_of(job.module, job.candidate);
 
@@ -2239,7 +2242,7 @@ bool FunctionLowerer::lower_closure(const ClosureJob& job) {
 
     u32 type = module->get_types()->value_of(type_at(job.node));
     std::vector<u32> written = module->get_types()->get_arguments(type);
-    const IrSignature& taken =
+    IrSignature taken =
         program->get_signature(program->get_function(job.function).signature);
     IrPosition here = at(job.node);
     u32 first = 1;

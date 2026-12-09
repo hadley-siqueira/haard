@@ -1,0 +1,4 @@
+root fake = runtime
+
+root app = app
+    runtime -> fake

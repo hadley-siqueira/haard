@@ -1,8 +1,9 @@
 # Native back end tests
 
-Only needs `g++` and `bash`, and no `as` or `ld`. `hdc --emit-asm`
-writes the text, `toolchain/hasm` assembles it with `toolchain/runtime`, and the program
-runs with no C.
+Only needs `g++` and `bash`, and no `as` or `ld`. `hdc --runtime
+toolchain/runtime --emit-asm` writes the text, the runtime's Haard half with it,
+`toolchain/hasm` assembles that with the runtime's assembly half, and the program runs with
+no C.
 
 ```
 ./run.sh

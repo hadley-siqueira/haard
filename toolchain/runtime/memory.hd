@@ -1,0 +1,27 @@
+# runtime.memory -- what the native path's instructions call to move memory
+# (record 0084). Compiled with every native program; a function named '__'
+# something keeps that name, which is how the instruction's call finds it.
+
+# A copy that may overlap, as C's memmove: what the IR's 'copy' is. A byte at a
+# time, since the first goal is a correct result. Upwards when 'to' is below
+# 'from' and downwards otherwise, so that a byte is never written before it is
+# read, however the two overlap
+def __copy : void
+    @to : u8*
+    @from : u8*
+    @count : usize
+
+    if (to as usize) > (from as usize):
+        let left = count
+
+        while left > 0:
+            left -= 1
+            to[left] = from[left]
+
+        return
+
+    let i : usize = 0
+
+    while i < count:
+        to[i] = from[i]
+        i += 1

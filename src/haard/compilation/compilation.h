@@ -45,6 +45,17 @@ namespace haard {
             bool set_package(const std::filesystem::path& file);
             const std::string& get_error();
 
+            // Record 0084: the runtime the native path stands on, a package
+            // of its own in this directory. Every one of its modules is
+            // compiled with the program, though nothing imports them, under a
+            // root named 'runtime' that sees only itself and gets no prelude:
+            // the runtime is below 'std', and cannot stand on it. Called
+            // after set_roots or set_package, which start the table over
+            void set_runtime(const std::filesystem::path& directory);
+
+            // INVALID_ROOT when there is no runtime
+            u32 get_runtime_root();
+
             // Stop once the entry file has been scanned and parsed, running
             // nothing after it. What '--pretty-print' asks for: the printer
             // writes back the tree the parser built, so an import that
@@ -58,9 +69,10 @@ namespace haard {
             // entry file alone -- which is what the printer prints anyway
             void stop_after_parsing();
 
-            // loads the entry file and everything its imports reach. False
-            // when any module logged an error, or when the entry file is
-            // under no root of the table
+            // loads the entry file and everything its imports reach, and the
+            // runtime's modules after it. False when any module logged an
+            // error, or when the entry file is under no root of the table. An
+            // empty entry is the runtime alone, which its own tests ask for
             bool build(const std::filesystem::path& entry);
 
         public:
@@ -159,6 +171,11 @@ namespace haard {
             std::map<std::string, u32> by_path;
 
             bool has_table;
+
+            u32 runtime_root;
+
+            // as it was given, for a message
+            std::filesystem::path runtime_directory;
 
             // whether to stop once every module has parsed. Set by
             // stop_after_parsing and read once, in build

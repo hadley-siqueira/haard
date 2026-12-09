@@ -25,6 +25,11 @@ X8664Writer::X8664Writer() {
     current = 0;
     frame_size = 0;
     fresh = 0;
+    entry_points = true;
+}
+
+void X8664Writer::set_entry_points(bool written) {
+    entry_points = written;
 }
 
 void X8664Writer::set_program(IrProgram* program) {
@@ -79,8 +84,11 @@ bool X8664Writer::write(std::ostream& out) {
     }
 
     text << ".text\n";
-    write_order("__before_main", program->get_initialisers(), false);
-    write_order("__after_main", program->get_finalisers(), true);
+
+    if (entry_points) {
+        write_order("__before_main", program->get_initialisers(), false);
+        write_order("__after_main", program->get_finalisers(), true);
+    }
 
     // what every division in the program stops at
     text << ".Ldivision_by_zero:\n";

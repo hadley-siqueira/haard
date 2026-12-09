@@ -1,0 +1,8 @@
+modules:
+    0 runtime.memory  runtime/memory.hd
+        imports runtime.native
+        depends on 1 runtime.native
+        declares __copy
+    1 runtime.native  runtime/native.hd
+        declares __syscall
+--- parsed alone: every module matches

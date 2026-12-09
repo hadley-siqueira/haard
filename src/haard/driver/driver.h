@@ -35,6 +35,8 @@ namespace haard {
             Emitter emitter;
 
             std::string path;
+            // record 0084: the runtime's directory, compiled with the program
+            std::string runtime;
             std::string roots;
 
             // the manifest, when the roots came from one instead of a table

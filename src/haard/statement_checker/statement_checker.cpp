@@ -384,7 +384,8 @@ void StatementChecker::walk(u32 node, u32 scope, u32 result) {
 // an error. Before, it compiled, and the program died at run time on the trap
 // g++ writes there -- 'Illegal instruction', about a line nobody wrote.
 //
-// A body that is only 'pass' is exempt **inside 'std.low_io' only**: there it
+// A body that is only 'pass' is exempt **inside 'std.low_io' only** (and the
+// runtime's 'runtime.native', below): there it
 // is a declaration whose body the emitter writes, which is what record 0030's
 // natives are, and the module is the same half of the match the emitter makes.
 // Anywhere else a 'pass' is a body like any other -- Hadley, 2026-09-24, after
@@ -399,7 +400,13 @@ void StatementChecker::check_ends(u32 body, u32 result, u32 at,
 
     u32 first = first_child(body);
 
-    if (module->get_name() == "std.low_io" && first != 0
+    // and record 0084's 'runtime.native', the same kind of declaration: what
+    // the runtime stands on is written in assembly
+    bool natives = module->get_name() == "std.low_io"
+                || (module->get_name() == "runtime.native"
+                    && module->get_root() == compilation->get_runtime_root());
+
+    if (natives && first != 0
         && kind_of(first) == AST_PASS
         && module->get_ast()->get_node(first)->get_sibling() == 0) {
         return;

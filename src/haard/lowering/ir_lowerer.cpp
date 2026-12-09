@@ -53,8 +53,8 @@ bool IrLowerer::lower() {
     // Question 89: only what is reachable goes in. The roots are 'main' and
     // every global's value; a function is declared when something asks for
     // it, and its body lowered after, which may ask for more
-    return declare_main() && declare_globals() && lower_globals()
-        && lower_entry() && drain() && verify("lowering");
+    return declare_main() && declare_runtime() && declare_globals()
+        && lower_globals() && lower_entry() && drain() && verify("lowering");
 }
 
 bool IrLowerer::finish() {
@@ -279,6 +279,30 @@ bool IrLowerer::declare_main() {
     return true;
 }
 
+// Record 0084: what the runtime gives is a root as 'main' is. Nothing in the
+// IR reaches it, since a program calls a native and the two meet only in hasm
+bool IrLowerer::declare_runtime() {
+    for (u32 i = 0; i < compilation->get_module_count(); i++) {
+        if (!in_runtime(i)
+            || compilation->get_module(i)->get_name() == "runtime.native") {
+            continue;
+        }
+
+        AstQuery query;
+
+        query.set_module(compilation->get_module(i));
+
+        for (u32 node : query.get_functions()) {
+            if (query.get_declaration_name(node).compare(0, 2, "__") == 0
+                && !is_generic(i, node) && !declare_function(i, node, 0)) {
+                return false;
+            }
+        }
+    }
+
+    return true;
+}
+
 bool IrLowerer::lower_entry() {
     if (entry_of_list.index == 0) {
         return true;
@@ -362,17 +386,24 @@ bool IrLowerer::declare_function(u32 i, u32 node, u32 holder) {
         name = types->get_aggregate(translator.translate_declaration(i, holder))
                    ->name
              + "." + name;
+    } else if (in_runtime(i) && name.compare(0, 2, "__") == 0) {
+        // record 0084: what the runtime gives keeps the name a native is
+        // called by, and the call finds it when hasm puts the two together
     } else if (!(i == 0 && name == "main")) {
         name = module->get_name().size() > 0 ? module->get_name() + "." + name
                                              : name;
     }
 
+    // record 0030's rule, and record 0084's for the module of the runtime
+    // that stands on what is written in assembly
+    bool native = holder == 0
+               && (module->get_name() == "std.low_io"
+                   || (in_runtime(i) && module->get_name() == "runtime.native"));
     u32 signature = program->signature(parameters, result);
     IrObjectId made =
-        module->get_name() == "std.low_io" && holder == 0
-            ? program->add_native(query.get_declaration_name(node), signature)
-            : program->add_function(unique(name), signature,
-                                    IR_FORM_STRUCTURED);
+        native ? program->add_native(query.get_declaration_name(node), signature)
+               : program->add_function(unique(name), signature,
+                                       IR_FORM_STRUCTURED);
 
     functions[std::make_pair(i, candidate)] = made.index;
     shapes[made.index] = shape;
@@ -592,6 +623,13 @@ bool IrLowerer::lower_globals() {
     return true;
 }
 
+bool IrLowerer::in_runtime(u32 module) {
+    u32 root = compilation->get_runtime_root();
+
+    return root != INVALID_ROOT
+        && compilation->get_module(module)->get_root() == root;
+}
+
 std::string IrLowerer::unique(const std::string& name) {
     u32 taken = names[name]++;
 
@@ -705,7 +743,7 @@ IrObjectId IrLowerer::structor(StructorKind kind, IrTypeId type, u32 init) {
 
         // the 'init''s own parameters follow the object
         if (init != 0) {
-            const IrSignature& taken = program->get_signature(
+            IrSignature taken = program->get_signature(
                 program->get_function(function_of(aggregate->module, init))
                     .signature);
 

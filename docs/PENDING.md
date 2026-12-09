@@ -35,8 +35,10 @@ and 2 of the record's order), and in `make check`. Step 3, the back end in `hdc`
 (`hdc --emit-asm`): whole numbers, locals, `if`, loops, calls; memory; globals, text, `new` and
 `delete`; classes, vtables, closures, function values; floats and conversions. Every program of
 `tests/emitter` and `tests/programs` runs natively but one, which calls `__pow`: it waits for
-`pow` written in Haard. Next in the record's order: the runtime moves to Haard, then the
-bootstrap's steps 2 and 3.
+`pow` written in Haard. The runtime is moving to Haard (record 0084, *How it moves*): the
+casts and the delivery are built (`hdc --runtime`, `toolchain/runtime/memory.hd` with
+`__copy`); next is the allocator, with `__syscall` in assembly, then the files, the stops
+and their messages, `__floor` and `__pow`. Then the bootstrap's steps 2 and 3.
 The other choice is a round of the small bugs of section 1.
 
 ## 1. Bugs and gaps: the front end and the C++ path

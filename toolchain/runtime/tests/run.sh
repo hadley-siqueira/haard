@@ -21,6 +21,7 @@ cd "$(dirname "$0")"
 
 tests=$(pwd)
 runtime=$tests/../x86_64_linux.s
+hdc=$tests/../../../build/hdc
 hasm=$tests/../../hasm/build/hasm
 scratch=${TMPDIR:-/tmp}/haard-runtime-tests
 
@@ -35,6 +36,13 @@ limit=30
 
 if ! out=$(make -s -C "$tests/../../hasm" 2>&1); then
     printf 'FAIL  hasm does not build\n%s\n' "$out"
+    exit 1
+fi
+
+# what of the runtime is Haard (record 0084), written alone: the cases are
+# programs written by hand and write their own __before_main
+if ! out=$("$hdc" --emit-asm --runtime "$tests/.." 2>&1 > "$scratch/runtime.s"); then
+    printf 'FAIL  hdc does not write the runtime\n%s\n' "$out"
     exit 1
 fi
 
@@ -53,7 +61,7 @@ build() {
 
     grep -q '^__before_main:' "$source" && globals=
 
-    "$hasm" "$runtime" "$tests/support.s" $globals "$source" -o "$output" && chmod +x "$output"
+    "$hasm" "$runtime" "$scratch/runtime.s" "$tests/support.s" $globals "$source" -o "$output" && chmod +x "$output"
 }
 
 for source in "$tests"/cases/*.s; do
@@ -206,6 +214,8 @@ mkdir -p "$oracle"
 # one file, and each part starts in .text as it would on its own
 {
     cat "$runtime"
+    printf '.text\n'
+    cat "$scratch/runtime.s"
     printf '.text\n'
     cat "$tests/support.s" "$tests/no_globals.s"
     printf 'main:\n    ret\n'
