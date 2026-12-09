@@ -1,0 +1,48 @@
+# A pointer read as a whole number it fits in, and a whole number read back as a
+# pointer (record 0049): what an allocator does with what 'mmap' gives back. An
+# address rounded up to eight bytes and read back still reaches the element there,
+# null is zero, and each of the four widths a pointer fits in goes both ways. The
+# exit status adds up one bit per thing that held.
+struct Cell:
+    value : i64
+    next : Cell*
+
+def main : i32
+    let result = 0
+    let cells : Cell[4]
+    let first : Cell* = &cells[0]
+
+    cells[2].value = 42
+
+    let address = first as usize
+    let third = (address + 2 * 16) as Cell*
+
+    if third.value == 42 and third == &cells[2]:
+        result += 1
+
+    let missing : Cell* = null
+
+    if (missing as usize) == 0 and ((0 as usize) as Cell*) == null:
+        result += 2
+
+    # one past an eight-byte boundary, rounded down to it, and up to the next one
+    let odd = address + 1
+    let up = (odd + 7) // 8 * 8
+    let down = odd // 8 * 8
+
+    if up - address == 8 and (down as Cell*) == first:
+        result += 4
+
+    let signed = first as isize
+    let wide = first as u64
+    let also = first as i64
+
+    if (signed as Cell*) == first and (wide as Cell*) == first and (also as Cell*) == first:
+        result += 8
+
+    let bytes = first as u8*
+
+    if ((bytes + 16) as usize) - address == 16:
+        result += 16
+
+    return result

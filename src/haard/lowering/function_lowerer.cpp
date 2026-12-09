@@ -2656,6 +2656,16 @@ IrValueId FunctionLowerer::conversion(u32 node, u32 operand, u32 to) {
                              value, at(node));
     }
 
+    // record 0049: a pointer and a whole number it fits in, either way, the
+    // address read as a number or a number read as an address
+    if (kind_of_type(from) == TYPE_POINTER && whole_to) {
+        return build.convert(IR_PTRTOINT, target, value, at(node));
+    }
+
+    if (whole_from && kind_of_type(to) == TYPE_POINTER) {
+        return build.convert(IR_INTTOPTR, target, value, at(node));
+    }
+
     not_yet("the conversion '" + text_of(node) + "'");
 
     return none;

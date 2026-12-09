@@ -157,6 +157,26 @@ before: while the back end can still be wrong, a runtime independent of it says 
 it is. The allocator cannot use `new`, and nothing there may depend on a global built before
 `main`.
 
+**How it moves** (Hadley, 2026-12-08, four questions, each the recommendation):
+
+- **The runtime is a Haard package**, `toolchain/runtime`, which `hdc --emit-asm` compiles
+  with the program, as it does `std`: a program is compiled whole, so there is no library
+  to link apart. What stays in assembly is `_start` and `__syscall`, per target.
+- **A function of that package named `__` something is written under its bare name**, so
+  the call the IR makes to the native `__alloc` reaches it in `hasm`. It is record 0030's
+  rule again, by name and only inside one package; the C++ path and the interpreter keep
+  their own natives and do not see the package.
+- **`as` converts between a pointer and `usize` or `isize`**: `reinterpret_cast` on the
+  C++ path, `ptrtoint` and `inttoptr` in the IR. What `mmap` gives back is a number, and an
+  allocator has to make it a pointer. Record 0049 already allowed it, with `i64` and `u64`
+  too, and that list is kept: only the lowering was missing.
+  **Built** 2026-12-08: the lowerer makes `ptrtoint` and `inttoptr`, the writer writes
+  `inttoptr` as it does `ptrtoint` (64 bits either side), case
+  `tests/native/cases/pointers_and_numbers_either_way`, four sabotages red.
+- **Everything but `_start` and `__syscall` moves**, in parts, each proven by sabotage:
+  the allocator; the files and their buffers; `__abort`, `__abort_with`, `__index_failed`
+  and their messages; `__copy`; `__floor`; and last `__pow`, the one program left.
+
 ## How step 3 goes
 
 `src/haard/backend/x86_64_writer.cpp`, by `hdc --emit-asm`, judged by `tests/native`. The order,
@@ -175,7 +195,7 @@ each with programs running:
 interpreter holds it, and an instruction works in 64 bits and cuts the result to its width.
 So the rules of each width are the interpreter's, and x86-64's partial registers never come
 up. An instruction no program can reach yet is refused by name, not written and left unproven:
-today `smulhi`, `umulhi`, `inttoptr`, `abort` (the lowerer makes none: a program stops
+today `smulhi`, `umulhi`, `abort` (the lowerer makes none: a program stops
 through a call), a block taking arguments, an `index` or a `check_index` narrower than
 64 bits, which the IR allows and the lowerer never makes (it widens every index first), and
 a `downcast` that moves the pointer (the lowerer casts down only between classes, and a

@@ -459,6 +459,7 @@ bool X8664Writer::write_instruction(IrFunction& function, IrInstId id) {
     case IR_TRUNC:
     case IR_ZEXT:
     case IR_PTRTOINT:
+    case IR_INTTOPTR:
         load("rax", inst.a);
         mask(width_of(inst.type));
         store_result(inst);
