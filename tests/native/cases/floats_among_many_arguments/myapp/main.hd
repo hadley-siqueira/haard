@@ -1,0 +1,48 @@
+# Floats and whole numbers each take their own registers in turn, and what is left goes
+# on the stack in order: ten floats and seven whole numbers mixed, every one weighed
+# differently, through a call, a function value and back as a float.
+def mix : f64
+    @a : f64
+    @i : i64
+    @b : f32
+    @c : f64
+    @j : i64
+    @d : f64
+    @e : f64
+    @k : i64
+    @f : f64
+    @g : f64
+    @l : i64
+    @h : f32
+    @m : i64
+    @x : f64
+    @y : f64
+    @n : i64
+    @o : i64
+
+    let floats = a + 2.0 * (b as f64) + 3.0 * c + 5.0 * d + 7.0 * e + 11.0 * f + 13.0 * g + 17.0 * (h as f64) + 19.0 * x + 23.0 * y
+    let wholes = i + 2 * j + 3 * k + 5 * l + 7 * m + 11 * n + 13 * o
+
+    return floats * 1000.0 + (wholes as f64)
+
+def half : f32
+    @x : f32
+    return x / 2.0
+
+def main : i32
+    let result = 0
+    let r = mix(1.0, 1, 2.0, 3.0, 2, 4.0, 5.0, 3, 6.0, 7.0, 4, 8.0, 5, 9.0, 10.0, 6, 7)
+
+    # floats 1 + 4 + 9 + 20 + 35 + 66 + 91 + 136 + 171 + 230 = 763; wholes 1 + 4 + 9 + 20 + 35 + 66 + 91 = 226
+    if r == 763226.0:
+        result += 1
+
+    let f : (f64, i64, f32, f64, i64, f64, f64, i64, f64, f64, i64, f32, i64, f64, f64, i64, i64) -> f64 = mix
+
+    if f(1.0, 1, 2.0, 3.0, 2, 4.0, 5.0, 3, 6.0, 7.0, 4, 8.0, 5, 9.0, 10.0, 6, 7) == 763226.0:
+        result += 2
+
+    if half(5.0) == 2.5:
+        result += 4
+
+    return result

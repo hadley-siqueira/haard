@@ -3,7 +3,7 @@
 Status: **decided**, 2026-11-04, with the spelling of a label's root still open
 (below). Hadley answered questions 71-77 of `notes/ir-questions.md`, then ten more
 questions one at a time; the table is his. **Steps 1 and 2 of the order below are built, in
-`toolchain/`, 2026-11-05, and step 3 is under way.** The reasoning behind the first seven is in
+`toolchain/`, 2026-11-05, and step 3 is built, 2026-12-08, but for `__pow`.** The reasoning behind the first seven is in
 `notes/ir-questions-explained.md`.
 
 | | |
@@ -168,8 +168,8 @@ each with programs running:
 3. **Built.** Globals, text, `new` and `delete`: the first `println`. Finalisers run last
    built first, across modules too, which `globals_end_last_built_first` checks.
 4. **Built.** Classes, vtables, enums, tuples, closures, function values.
-5. Floats and conversions.
-6. All of `tests/emitter` and `tests/programs`.
+5. **Built.** Floats and conversions.
+6. **Built but for `__pow`.** All of `tests/emitter` and `tests/programs`.
 
 **Every value lives in eight bytes of the frame, zero extended from its width**, as the
 interpreter holds it, and an instruction works in 64 bits and cuts the result to its width.
@@ -216,12 +216,32 @@ back end: a class's pointer given where its struct base's is asked was not moved
 a method's receiver. Fixed the same day in the lowerer, case
 `tests/emitter/cases/a_class_is_given_as_its_struct_base`.
 
+**What part 5 built.** A float is its bits in the frame like any value, moved into `xmm0`
+and `xmm1` to work and back into `rax` after (`movd` for an f32, `movq` for an f64), and
+computed in its own width (`addss` or `addsd`). A comparison asks `ucomiss` or `ucomisd`,
+and the parity flag says a NaN was in it: `==` needs it clear, `!=` takes it set, and `<`
+and `<=` ask the other way round so that a NaN is false. `fneg` flips the sign bit. A
+whole number becomes a float through `cvtsi2ss` or `cvtsi2sd`, widened first; an unsigned
+one of 64 bits past the top bit is halved keeping the dropped bit, converted and doubled,
+so it rounds as the other two paths do. A float becomes a whole number in doubles, an f32
+widened first: below one less than the lowest or above one more than the highest, a NaN
+too, it jumps to the C++ path's message and stops; an unsigned one of 64 bits past 2^63 has
+2^63 taken off first and its bit put back. A float parameter, argument or result takes
+`xmm0` to `xmm7` with its own count, apart from the whole numbers', and the rest goes on
+the stack in order. Six cases in `tests/native/cases`; 154 programs ran natively, and
+the one left is `__pow`, which waits for `pow` written in Haard. Of 31 sabotages, 27
+came back red at first. Three greens got a case each (`f32s_compare_and_convert_in_their_own_width`:
+an f32 compared or converted as a double; `a_float_too_small_stops`: no check below the
+lowest) and went red. **The fourth cannot be red**: an f32 taken out of `xmm0` with `movq`
+rather than `movd` leaves the upper half of a double in its slot's high bytes, but
+nothing reads them: a store writes four bytes, and `to_xmm` reads four.
+
 ## The order
 
 1. **Built.** The assembler in Haard for x86-64, refusing what it does not know, with `as`
    as the oracle in its tests.
 2. **Built.** The natives and `_start`, with a small program running with no C.
-3. **Under way, parts 1 to 4 of 6.** The back end in `hdc`, running `tests/emitter` natively as a
+3. **Built, but for `__pow`.** The back end in `hdc`, running `tests/emitter` natively as a
    third path beside C++ and the IR, which are its oracle.
 4. The bootstrap's steps 2 and 3.
 5. ARM64, then the processor, through the same tool.

@@ -1,0 +1,47 @@
+# Arithmetic in each float's own width: an f32 rounds where an f64 does not, so 0.1 + 0.2
+# is 0.3 in f32 and is not in f64. A NaN is equal to nothing, itself included, and '!='
+# to everything; an infinity is larger than any number. The exit status adds up one bit
+# per thing that held.
+def nan : f64
+    let zero : f64 = 0.0
+    return zero / zero
+
+def main : i32
+    let result = 0
+    let a : f32 = 0.1
+    let b : f32 = 0.2
+    let c : f32 = 0.3
+    let x : f64 = 0.1
+    let y : f64 = 0.2
+    let z : f64 = 0.3
+
+    if a + b == c and x + y != z:
+        result += 1
+
+    let q : f32 = 1.5
+
+    if (x * 3.0 - 0.3) / 2.0 > 0.0 and -x < 0.0 and (q - 0.25) * 2.0 == 2.5:
+        result += 2
+
+    let n = nan()
+
+    if not (n == n) and n != n and not (n < 1.0) and not (n <= 1.0) and not (n > 1.0) and not (n >= 1.0):
+        result += 4
+
+    let one : f64 = 1.0
+    let none : f64 = 0.0
+    let infinite = one / none
+
+    if infinite > 1e300 and -infinite < -1e300 and infinite == infinite:
+        result += 8
+
+    if 1.0 <= one and one >= 1.0 and not (one < 1.0) and not (one > 1.0):
+        result += 16
+
+    let m = -n
+    let narrow : f32 = 1.5
+
+    if m != m and -narrow == -1.5 and narrow / 3.0 == 0.5:
+        result += 32
+
+    return result

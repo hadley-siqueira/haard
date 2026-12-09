@@ -1,10 +1,23 @@
 #include <haard/backend/x86_64_writer.h>
 
+#include <cmath>
+#include <cstring>
+
 using namespace haard;
 
 // in the order record 0084 gives them
 static const char* const ARGUMENTS[] = {"rdi", "rsi", "rdx", "rcx", "r8", "r9"};
 static const u32 ARGUMENTS_IN_REGISTERS = 6;
+static const u32 FLOATS_IN_REGISTERS = 8;
+
+// a double's bits, as a 'mov' writes them
+static std::string double_bits(double real) {
+    u64 bits;
+
+    std::memcpy(&bits, &real, sizeof bits);
+
+    return std::to_string(bits);
+}
 
 X8664Writer::X8664Writer() {
     program = nullptr;
@@ -74,9 +87,15 @@ bool X8664Writer::write(std::ostream& out) {
     line("lea rdi, [rip + .Lmessage_division_by_zero]");
     line("call __abort_with");
     line("ud2");
+    text << ".Lfloat_does_not_fit:\n";
+    line("lea rdi, [rip + .Lmessage_float_does_not_fit]");
+    line("call __abort_with");
+    line("ud2");
     text << ".section .rodata\n";
     text << ".Lmessage_division_by_zero:\n";
     line(".asciz \"division by zero\"");
+    text << ".Lmessage_float_does_not_fit:\n";
+    line(".asciz \"a float that does not fit in the whole number\"");
 
     out << text.str();
 
@@ -186,22 +205,26 @@ bool X8664Writer::write_function(IrObjectId object) {
     line("mov rbp, rsp");
     line("sub rsp, " + std::to_string(frame_size));
 
-    for (u32 i = 0; i < signature.parameters.size(); i++) {
-        if (is_float(signature.parameters[i])) {
-            return refuse("a float as a parameter");
-        }
+    // each kind takes its own registers in turn, and what is left is on the
+    // stack in order, above the saved rbp and the return address
+    u32 whole = 0;
+    u32 floats = 0;
+    u32 stacked = 0;
 
+    for (u32 i = 0; i < signature.parameters.size(); i++) {
+        IrTypeId type = signature.parameters[i];
         u32 value = function.parameter(i).index;
 
-        if (i < ARGUMENTS_IN_REGISTERS) {
-            line("mov qword ptr " + place(value) + ", "
-                 + ARGUMENTS[i]);
+        if (is_float(type) && floats < FLOATS_IN_REGISTERS) {
+            from_xmm(floats++, type);
+        } else if (!is_float(type) && whole < ARGUMENTS_IN_REGISTERS) {
+            line(std::string("mov rax, ") + ARGUMENTS[whole++]);
         } else {
-            // above the saved rbp and the return address
-            line("mov rax, qword ptr [rbp + "
-                 + std::to_string(16 + (i - ARGUMENTS_IN_REGISTERS) * 8) + "]");
-            line("mov qword ptr " + place(value) + ", rax");
+            line("mov rax, qword ptr [rbp + " + std::to_string(16 + stacked++ * 8)
+                 + "]");
         }
+
+        line("mov qword ptr " + place(value) + ", rax");
     }
 
     for (IrBlockId block : function.order) {
@@ -358,6 +381,50 @@ bool X8664Writer::write_instruction(IrFunction& function, IrInstId id) {
     case IR_LSHR:
     case IR_ASHR:
         return write_binary(inst);
+
+    case IR_FADD:
+    case IR_FSUB:
+    case IR_FMUL:
+    case IR_FDIV:
+        write_float_binary(inst);
+
+        return true;
+
+    // the sign bit flipped, a NaN's too, as C++'s '-'
+    case IR_FNEG:
+        load("rax", inst.a);
+
+        if (width_of(inst.type) == 32) {
+            line("mov ecx, 0x80000000");
+            line("xor eax, ecx");
+        } else {
+            line("mov rcx, 0x8000000000000000");
+            line("xor rax, rcx");
+        }
+
+        store_result(inst);
+
+        return true;
+
+    case IR_FEQ:
+    case IR_FNE:
+    case IR_FLT:
+    case IR_FLE:
+    case IR_FGT:
+    case IR_FGE:
+        write_float_comparison(inst);
+
+        return true;
+
+    case IR_SITOFP:
+    case IR_UITOFP:
+    case IR_FPTOSI:
+    case IR_FPTOUI:
+    case IR_FPEXT:
+    case IR_FPTRUNC:
+        write_float_conversion(function, inst);
+
+        return true;
 
     case IR_NEG:
         load("rax", inst.a);
@@ -580,11 +647,9 @@ bool X8664Writer::write_instruction(IrFunction& function, IrInstId id) {
         return true;
 
     case IR_RET:
-        if (inst.a != 0) {
-            if (is_float(inst.type)) {
-                return refuse("a float as a result");
-            }
-
+        if (inst.a != 0 && is_float(inst.type)) {
+            to_xmm(0, inst.a, inst.type);
+        } else if (inst.a != 0) {
             load("rax", inst.a);
         }
 
@@ -808,27 +873,38 @@ bool X8664Writer::write_call(IrFunction& function, IrInstId id) {
     const IrInst& inst = function.get(id);
     IrOpcode opcode = (IrOpcode) inst.opcode;
     std::vector<u32> arguments = function.pool_of(id);
-    u32 on_stack = 0;
+    std::vector<u32> stacked;
+    std::vector<std::pair<u32, u32>> whole;
+    std::vector<std::pair<u32, u32>> floats;
 
+    // each kind takes its own registers in turn, as the parameters do
     for (u32 argument : arguments) {
-        if (is_float(function.get(IrValueId{argument}).type)) {
-            return refuse("a float as an argument");
+        bool real = is_float(function.get(IrValueId{argument}).type);
+
+        if (real && floats.size() < FLOATS_IN_REGISTERS) {
+            floats.push_back({(u32) floats.size(), argument});
+        } else if (!real && whole.size() < ARGUMENTS_IN_REGISTERS) {
+            whole.push_back({(u32) whole.size(), argument});
+        } else {
+            stacked.push_back(argument);
         }
     }
 
-    if (inst.result.index != 0 && is_float(function.get(inst.result).type)) {
-        return refuse("a float as a result");
-    }
-
-    for (u32 i = (u32) arguments.size(); i > ARGUMENTS_IN_REGISTERS; i--) {
-        load("rax", arguments[i - 1]);
+    for (u32 i = (u32) stacked.size(); i > 0; i--) {
+        load("rax", stacked[i - 1]);
         line("push rax");
-        on_stack++;
     }
 
-    for (u32 i = 0; i < arguments.size() && i < ARGUMENTS_IN_REGISTERS; i++) {
-        load(ARGUMENTS[i], arguments[i]);
+    // the floats go through rax, which is no argument's
+    for (const std::pair<u32, u32>& one : floats) {
+        to_xmm(one.first, one.second, function.get(IrValueId{one.second}).type);
     }
+
+    for (const std::pair<u32, u32>& one : whole) {
+        load(ARGUMENTS[one.first], one.second);
+    }
+
+    u32 on_stack = (u32) stacked.size();
 
     if (opcode == IR_CALL) {
         line("call " + quoted(program->get_object({inst.extra}).name));
@@ -844,7 +920,215 @@ bool X8664Writer::write_call(IrFunction& function, IrInstId id) {
         line("add rsp, " + std::to_string(on_stack * 8));
     }
 
+    if (inst.result.index != 0 && is_float(function.get(inst.result).type)) {
+        from_xmm(0, function.get(inst.result).type);
+    }
+
     store_result(inst);
 
     return true;
+}
+
+void X8664Writer::to_xmm(u32 xmm, u32 value, IrTypeId type) {
+    std::string reg = "xmm" + std::to_string(xmm);
+
+    load("rax", value);
+    line(width_of(type) == 32 ? "movd " + reg + ", eax" : "movq " + reg + ", rax");
+}
+
+// into rax, zero extended as a value is held
+void X8664Writer::from_xmm(u32 xmm, IrTypeId type) {
+    std::string reg = "xmm" + std::to_string(xmm);
+
+    line(width_of(type) == 32 ? "movd eax, " + reg : "movq rax, " + reg);
+}
+
+// in the float's own width, as the interpreter and C++ compute it
+void X8664Writer::write_float_binary(const IrInst& inst) {
+    bool narrow = width_of(inst.type) == 32;
+    const char* name = "add";
+
+    switch ((IrOpcode) inst.opcode) {
+    case IR_FSUB:
+        name = "sub";
+        break;
+
+    case IR_FMUL:
+        name = "mul";
+        break;
+
+    case IR_FDIV:
+        name = "div";
+        break;
+
+    default:
+        break;
+    }
+
+    to_xmm(0, inst.a, inst.type);
+    to_xmm(1, inst.b, inst.type);
+    line(std::string(name) + (narrow ? "ss" : "sd") + " xmm0, xmm1");
+    from_xmm(0, inst.type);
+    store_result(inst);
+}
+
+// IEEE: an ordered comparison with a NaN is false, and '!=' true. 'ucomis'
+// says unordered with ZF, PF and CF all set, so '<' and '<=' ask the other way
+// round, where CF set means false; '==' needs PF clear, and '!=' takes PF set
+void X8664Writer::write_float_comparison(const IrInst& inst) {
+    const char* compare = width_of(inst.type) == 32 ? "ucomiss" : "ucomisd";
+    IrOpcode opcode = (IrOpcode) inst.opcode;
+
+    to_xmm(0, inst.a, inst.type);
+    to_xmm(1, inst.b, inst.type);
+
+    switch (opcode) {
+    case IR_FEQ:
+        line(std::string(compare) + " xmm0, xmm1");
+        line("sete al");
+        line("setnp cl");
+        line("and al, cl");
+        break;
+
+    case IR_FNE:
+        line(std::string(compare) + " xmm0, xmm1");
+        line("setne al");
+        line("setp cl");
+        line("or al, cl");
+        break;
+
+    case IR_FLT:
+        line(std::string(compare) + " xmm1, xmm0");
+        line("seta al");
+        break;
+
+    case IR_FLE:
+        line(std::string(compare) + " xmm1, xmm0");
+        line("setae al");
+        break;
+
+    case IR_FGT:
+        line(std::string(compare) + " xmm0, xmm1");
+        line("seta al");
+        break;
+
+    default:
+        line(std::string(compare) + " xmm0, xmm1");
+        line("setae al");
+        break;
+    }
+
+    line("movzx eax, al");
+    store_result(inst);
+}
+
+void X8664Writer::write_float_conversion(IrFunction& function,
+                                         const IrInst& inst) {
+    IrOpcode opcode = (IrOpcode) inst.opcode;
+    IrTypeId from = function.get(IrValueId{inst.a}).type;
+    u32 source = width_of(from);
+    u32 width = width_of(inst.type);
+    bool narrow_to = width == 32;
+
+    switch (opcode) {
+    case IR_FPEXT:
+        to_xmm(0, inst.a, from);
+        line("cvtss2sd xmm0, xmm0");
+        break;
+
+    case IR_FPTRUNC:
+        to_xmm(0, inst.a, from);
+        line("cvtsd2ss xmm0, xmm0");
+        break;
+
+    case IR_SITOFP:
+        load("rax", inst.a);
+        widen("rax", source);
+        line(std::string(narrow_to ? "cvtsi2ss" : "cvtsi2sd") + " xmm0, rax");
+        break;
+
+    // below 64 bits a whole number fits a signed one. At 64 the top bit set
+    // is halved first, keeping the bit it drops so that it still rounds as
+    // the whole number would, and doubled after
+    case IR_UITOFP: {
+        const char* convert = narrow_to ? "cvtsi2ss" : "cvtsi2sd";
+
+        load("rax", inst.a);
+
+        if (source < 64) {
+            line(std::string(convert) + " xmm0, rax");
+            break;
+        }
+
+        std::string big = fresh_label();
+        std::string end = fresh_label();
+
+        line("test rax, rax");
+        line("js " + big);
+        line(std::string(convert) + " xmm0, rax");
+        line("jmp " + end);
+        text << big << ":\n";
+        line("mov rcx, rax");
+        line("shr rcx, 1");
+        line("and eax, 1");
+        line("or rcx, rax");
+        line(std::string(convert) + " xmm0, rcx");
+        line(narrow_to ? "addss xmm0, xmm0" : "addsd xmm0, xmm0");
+        text << end << ":\n";
+        break;
+    }
+
+    // Hadley, 2026-10-20: it fits when its whole part does, above one less
+    // than the lowest and below one more than the highest, the bounds worked
+    // out in doubles as the other two paths do; a NaN is neither
+    default: {
+        bool sign = opcode == IR_FPTOSI;
+        double low = sign ? -std::ldexp(1.0, width - 1) : 0.0;
+        double high = sign ? std::ldexp(1.0, width - 1) : std::ldexp(1.0, width);
+
+        to_xmm(0, inst.a, from);
+
+        if (source == 32) {
+            line("cvtss2sd xmm0, xmm0");
+        }
+
+        line("mov rax, " + double_bits(low - 1.0));
+        line("movq xmm1, rax");
+        line("ucomisd xmm0, xmm1");
+        line("jbe .Lfloat_does_not_fit");
+        line("mov rax, " + double_bits(high));
+        line("movq xmm1, rax");
+        line("ucomisd xmm1, xmm0");
+        line("jbe .Lfloat_does_not_fit");
+
+        // past the top bit, 2^63 taken off first and its bit put back after
+        if (!sign && width == 64) {
+            std::string small = fresh_label();
+            std::string end = fresh_label();
+
+            line("mov rax, " + double_bits(std::ldexp(1.0, 63)));
+            line("movq xmm1, rax");
+            line("ucomisd xmm0, xmm1");
+            line("jb " + small);
+            line("subsd xmm0, xmm1");
+            line("cvttsd2si rax, xmm0");
+            line("mov rcx, 0x8000000000000000");
+            line("xor rax, rcx");
+            line("jmp " + end);
+            text << small << ":\n";
+            line("cvttsd2si rax, xmm0");
+            text << end << ":\n";
+        } else {
+            line("cvttsd2si rax, xmm0");
+        }
+
+        mask(width);
+        store_result(inst);
+
+        return;
+    }
+    }
+
+    from_xmm(0, inst.type);
+    store_result(inst);
 }

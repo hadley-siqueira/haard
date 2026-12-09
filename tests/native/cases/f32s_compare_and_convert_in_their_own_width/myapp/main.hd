@@ -1,0 +1,36 @@
+# An f32 is compared and converted as an f32: read as a double its sign bit would be
+# a small positive number, so a negative one would be larger than a positive one, a
+# negative zero would differ from zero and a NaN would be a number. The exit status
+# adds up one bit per thing that held.
+def main : i32
+    let result = 0
+    let negative : f32 = -1.0
+    let positive : f32 = 0.5
+
+    if negative < positive and positive > negative and negative <= positive and positive >= negative:
+        result += 1
+
+    let zero : f32 = 0.0
+    let negative_zero = -zero
+
+    if negative_zero == zero and not (negative_zero < zero) and not (negative_zero != zero):
+        result += 2
+
+    let n = zero / zero
+
+    if n != n and not (n == n) and not (n < positive) and not (n >= positive):
+        result += 4
+
+    let down : f32 = -2.75
+    let up : f32 = 2.75
+
+    if (down as i32) == -2 and (up as u8) == 2 and (down as i64) == -2:
+        result += 8
+
+    let large : f32 = 3000000000.0
+    let huge : f32 = 17293822569102704640.0
+
+    if (large as u32) == 3000000000 and (huge as u64) == 17293822569102704640:
+        result += 16
+
+    return result

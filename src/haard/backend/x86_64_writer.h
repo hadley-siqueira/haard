@@ -45,6 +45,14 @@ namespace haard {
             void write_shift(const IrInst& inst, u32 width);
             void write_comparison(const IrInst& inst, u32 width);
             bool write_call(IrFunction& function, IrInstId id);
+            void write_float_binary(const IrInst& inst);
+            void write_float_comparison(const IrInst& inst);
+            void write_float_conversion(IrFunction& function, const IrInst& inst);
+
+            // a float's bits between a value's place and an xmm register: the
+            // low four bytes for an f32, all eight for an f64
+            void to_xmm(u32 xmm, u32 value, IrTypeId type);
+            void from_xmm(u32 xmm, IrTypeId type);
             bool lay_out_frame(IrFunction& function);
             void write_order(const char* label,
                              const std::vector<IrObjectId>& functions,

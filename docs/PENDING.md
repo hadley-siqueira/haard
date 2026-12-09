@@ -31,10 +31,12 @@ case `a_derived_class_is_its_base_by_reference`).
 ## Where we stopped (2026-12-08)
 
 The assembler and the runtime of record 0084 are built, in `toolchain/`, x86-64 only (steps 1
-and 2 of the record's order), and in `make check`. Step 3, the back end in `hdc`, is under way:
-parts 1 to 4 of 6 are built (whole numbers, locals, `if`, loops, calls; memory; globals,
-text, `new` and `delete`; classes, vtables, closures, function values), and part 5 is next:
-floats and conversions, which are all of the 13 programs `tests/native` lists as left.
+and 2 of the record's order), and in `make check`. Step 3, the back end in `hdc`, is built
+(`hdc --emit-asm`): whole numbers, locals, `if`, loops, calls; memory; globals, text, `new` and
+`delete`; classes, vtables, closures, function values; floats and conversions. Every program of
+`tests/emitter` and `tests/programs` runs natively but one, which calls `__pow`: it waits for
+`pow` written in Haard. Next in the record's order: the runtime moves to Haard, then the
+bootstrap's steps 2 and 3.
 The other choice is a round of the small bugs of section 1.
 
 ## 1. Bugs and gaps: the front end and the C++ path

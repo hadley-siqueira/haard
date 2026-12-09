@@ -1,0 +1,10 @@
+# A float below the lowest whole number stops the program with a message, as one above
+# the highest does; one just above the edge fits, its whole part taken towards zero.
+def main : i32
+    let fits : f64 = -128.5
+    let under : f64 = -129.0
+
+    if (fits as i8) != -127 - 1:
+        return 1
+
+    return (under as i8) as i32

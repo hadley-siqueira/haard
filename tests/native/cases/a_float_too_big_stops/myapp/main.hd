@@ -1,0 +1,10 @@
+# A float that does not fit the whole number stops the program with a message, as a
+# division by zero does; one just below the edge fits.
+def main : i32
+    let fits : f64 = 255.5
+    let over : f64 = 256.0
+
+    if (fits as u8) != 255:
+        return 1
+
+    return (over as u8) as i32

@@ -1,0 +1,58 @@
+# A float to a whole number keeps its whole part, towards zero, up to the edges of the
+# type; a whole number to a float rounds, an unsigned one past the top bit too; and an
+# f32 widens to an f64 exactly and narrows back with rounding. The exit status adds up
+# one bit per thing that held.
+def main : i32
+    let result = 0
+    let down : f64 = -2.75
+    let up : f64 = 2.75
+
+    if (down as i32) == -2 and (up as i32) == 2 and (up as u8) == 2:
+        result += 1
+
+    let top : f64 = 127.9
+    let bottom : f64 = -128.9
+    let byte_top : f64 = 255.9
+    let just_below : f64 = -0.9
+
+    if (top as i8) == 127 and (bottom as i8) == -127 - 1 and (byte_top as u8) == 255 and (just_below as u8) == 0:
+        result += 2
+
+    let huge : u64 = 18446744073709551615
+    let odd : u64 = 9007199254740993
+    let high : u64 = 9223372036854775809
+
+    if (huge as f64) == 18446744073709551616.0 and (odd as f64) == 9007199254740992.0 and (high as f64) == 9223372036854775808.0:
+        result += 4
+
+    let negative : i64 = -9007199254740993
+    let small : i8 = -5
+
+    if (negative as f64) == -9007199254740992.0 and (small as f64) == -5.0 and (small as f32) == -5.0:
+        result += 8
+
+    let big : f64 = 17293822569102704640.0
+    let far : f64 = 9223372036854775807.0
+
+    if (big as u64) == 17293822569102704640 and (far as u64) == 9223372036854775808:
+        result += 16
+
+    let third : f64 = 1.0 / 3.0
+    let narrow = third as f32
+    let wide = narrow as f64
+
+    if wide != third and (wide as f32) == narrow and (huge as f32) == 18446744073709551616.0:
+        result += 32
+
+    let count : u32 = 4294967295
+
+    if (count as f64) == 4294967295.0 and (count as f32) == 4294967296.0:
+        result += 64
+
+    # halfway between two doubles once halved, so the bit the halving drops decides
+    let tie : u64 = 9223372036854776833
+
+    if (tie as f64) == 9223372036854777856.0:
+        result += 128
+
+    return result
