@@ -9,6 +9,9 @@ Take an item off when it is fixed, decided or dropped, and say where it went.
 Last gathered 2026-10-28, after IR stage 4 step 4 (`aed2338`); brought up to
 date 2026-12-08, in step 3 of record 0084.
 
+Taken off on 2026-12-15: *a pointer converted to a whole number is not lowered* (built by
+`87f5057`, case `pointers_and_numbers_either_way`).
+
 Taken off on 2026-12-08: *a class's pointer given as its struct base's pointer is not
 moved by the IR* (found that day by `tests/native`; the lowerer moves it now wherever a
 value is given to something typed, case `a_class_is_given_as_its_struct_base`).
@@ -28,7 +31,7 @@ against `**`* (record 0057 amended), and *a class value given to a `T&` of
 its base is copied on the C++ path* (fixed in `Emitter::emit_conversion`,
 case `a_derived_class_is_its_base_by_reference`).
 
-## Where we stopped (2026-12-08)
+## Where we stopped (2026-12-15)
 
 The assembler and the runtime of record 0084 are built, in `toolchain/`, x86-64 only (steps 1
 and 2 of the record's order), and in `make check`. Step 3, the back end in `hdc`, is built
@@ -36,9 +39,10 @@ and 2 of the record's order), and in `make check`. Step 3, the back end in `hdc`
 `delete`; classes, vtables, closures, function values; floats and conversions. Every program of
 `tests/emitter` and `tests/programs` runs natively but one, which calls `__pow`: it waits for
 `pow` written in Haard. The runtime is moving to Haard (record 0084, *How it moves*): the
-casts and the delivery are built (`hdc --runtime`, `toolchain/runtime/memory.hd` with
-`__copy`); next is the allocator, with `__syscall` in assembly, then the files, the stops
-and their messages, `__floor` and `__pow`. Then the bootstrap's steps 2 and 3.
+casts, the delivery (`hdc --runtime`, `toolchain/runtime/memory.hd` with `__copy`) and the
+allocator (`allocator.hd` over `__syscall`, 2026-12-15) are built; next are the files and
+their buffers, then the stops and their messages, `__floor` and `__pow`.
+Then the bootstrap's steps 2 and 3.
 The other choice is a round of the small bugs of section 1.
 
 ## 1. Bugs and gaps: the front end and the C++ path
@@ -96,14 +100,16 @@ The other choice is a round of the small bugs of section 1.
     - `let r : i32&` with no value passes it, and g++ refuses what comes out;
     - there is no `**=`, where `//=` and `>>>=` exist (record 0057).
 
-14. **A pointer converted to a whole number**: `p as u64` builds and runs on the C++ path, and
-    is *not lowered yet: the conversion 'as'* through the IR, so the two paths disagree on what
-    is a program. Found 2026-11-05 writing `tests/native`.
-
-15. **A braced literal does not take a class where its base is asked**:
+14. **A braced literal does not take a class where its base is asked**:
     `let both : Point*[2] = {s, s}`, `s` a `Shape*` and `Shape` deriving from `Point`, is
     *expected Point\*, found Shape\**, while `let p : Point* = s` passes. Record 0018's list
     is not asked for an element. Found 2026-12-08.
+
+15. **A negative literal given to an `i64` parameter is refused**: `f(-1)` with
+    `f(x : i64)` is *no 'f' takes these arguments*, while `g(-1)` with `g(x : i32)` and
+    `let c : i64 = -1` pass: the minus seems to make the literal an `i32` before the call
+    asks. Workaround in `toolchain/runtime/allocator.hd`: a typed local. Next to 1.3.
+    Found 2026-12-15.
 
 ## 2. Decided, not built
 
@@ -116,14 +122,15 @@ The other choice is a round of the small bugs of section 1.
 2. **The native back ends** (record 0084, questions 71-77 and ten more): `hdc` writes
    text, `hasm` makes a static ELF, x86-64 Linux first, direct system calls, no C. The
    first goal is a correct result, not speed. **Steps 1 and 2 of 6 are built** (`toolchain/`,
-   2026-11-05), and step 3 is under way, parts 1 to 4 of 6 built. Left: the rest of the
+   2026-11-05), and step 3, but for `__pow`. Left: the rest of the
    back end in `hdc`, the bootstrap's steps, ARM64 and the processor, debug information.
    How a label names its root is still to be spelled.
 3. **PIE as the default on Linux, before a public version** (question 77). The first
    version loads at a fixed address, with the code already position independent.
-4. **The runtime moves to Haard after step 3** (Hadley, 2026-11-05, record 0084): the allocator
-   and the files over a `__syscall` native, with only `_start`, that native and the system call
-   numbers left in assembly.
+4. **The runtime moves to Haard after step 3** (Hadley, 2026-11-05, record 0084): the files
+   over the `__syscall` native, the stops and their messages, `__floor` and `__pow`, with only
+   `_start`, that native and the system call numbers left in assembly. `__copy` and the
+   allocator are Haard already.
 
 ## 3. Waiting on a decision
 

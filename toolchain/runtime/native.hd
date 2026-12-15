@@ -1,0 +1,20 @@
+# runtime.native -- what the Haard half of the runtime stands on in assembly
+# (record 0084), in x86_64_linux.s. These are natives, as std.low_io's are
+# (record 0030): declared here, defined there, and the two meet in hasm.
+
+# A system call: its number and six arguments, whatever it takes. What the
+# kernel gives back, which is a negative error number when it failed
+def __syscall : i64
+    @number : i64
+    @a : i64
+    @b : i64
+    @c : i64
+    @d : i64
+    @e : i64
+    @f : i64
+    pass
+
+# A text ending in a zero to stderr, and then a stop. Until the stops are Haard
+def __abort_with : void
+    @message : char*
+    pass

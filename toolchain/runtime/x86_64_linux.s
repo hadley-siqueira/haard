@@ -2,11 +2,10 @@
 # (record 0084). Nothing but the kernel is below it.
 #
 #   _start                  calls __before_main, main, __after_main, flushes, exits
-#   __alloc, __free         size classes over mmap
+#   __syscall               what the Haard half stands on
 #   __io_*, __abort         the natives of std.low_io
 #   __abort_with            a message, then __abort
 #   __index_failed          the message of an index out of range, then __abort
-#   __copy                  bytes from one place to another, which may overlap
 #   __floor                 until the IR has its ffloor instruction
 #
 # Calling convention, record 0084: whole numbers and pointers in rdi, rsi, rdx, rcx,
@@ -196,120 +195,23 @@ __write_number:
 
 # __copy is Haard now, in memory.hd
 
-# ---- the allocator
-#
-# A block is a power of two from 32 bytes to 1 MB, with 16 bytes of header before what
-# __alloc gives back, so that is aligned to 16. A freed block goes on its size's list
-# and is the next one given out, so with memory already mapped both calls take a
-# bounded time, which the WCET report needs. Past 1 MB a block is its own mapping.
-#
-#   [block + 0]   its class, the power of two; 0 when it is its own mapping
-#   [block + 8]   the size of the mapping, when it is one
-#   what __alloc gives back is a free block's link to the next one
+# ---- the system calls
 
-# rdi: the size. rax: the block, or it stops
-__alloc:
-    mov rax, 0x4000000000000000
-    cmp rdi, rax
-    jae .Lrt_out_of_memory
-    add rdi, 16
-    mov rax, 0x100000
-    cmp rdi, rax
-    ja .Lrt_alloc_mapping
-
-    # the smallest class that holds it
-    mov ecx, 5
-    mov eax, 32
-.Lrt_alloc_class:
-    cmp rax, rdi
-    jae .Lrt_alloc_class_found
-    add rax, rax
-    add ecx, 1
-    jmp .Lrt_alloc_class
-.Lrt_alloc_class_found:
-    lea rdx, [rip + __free_lists]
-    mov rsi, qword ptr [rdx + rcx*8]
-    test rsi, rsi
-    je .Lrt_alloc_carve
-    mov rdi, qword ptr [rsi]
-    mov qword ptr [rdx + rcx*8], rdi
-    mov rax, rsi
-    ret
-
-    # rax is the block's size, rcx its class
-.Lrt_alloc_carve:
-    mov rsi, qword ptr [rip + __chunk_next]
-    mov rdx, qword ptr [rip + __chunk_end]
-    sub rdx, rsi
-    cmp rdx, rax
-    jae .Lrt_alloc_from_chunk
-
-    # What was left of the old chunk is not used again, and is less than 1 MB
-    push rax
-    push rcx
-    mov esi, 0x400000
-    call __map
-    pop rcx
-    mov rsi, rax
-    pop rax
-    lea rdx, [rsi + 0x400000]
-    mov qword ptr [rip + __chunk_end], rdx
-.Lrt_alloc_from_chunk:
-    lea rdx, [rsi + rax]
-    mov qword ptr [rip + __chunk_next], rdx
-    mov qword ptr [rsi], rcx
-    lea rax, [rsi + 16]
-    ret
-
-.Lrt_alloc_mapping:
-    # the kernel takes it up to a whole page, for both calls
-    push rdi
-    mov rsi, rdi
-    call __map
-    pop rdi
-    mov qword ptr [rax], 0
-    mov qword ptr [rax + 8], rdi
-    add rax, 16
-    ret
-
-.Lrt_out_of_memory:
-    lea rdi, [rip + __out_of_memory]
-    call __abort_with
-    ud2
-
-# rsi: the size. rax: new memory, or it stops
-__map:
-    xor edi, edi
-    mov edx, 3
-    mov r10d, 0x22
-    mov r8, -1
-    xor r9d, r9d
-    mov eax, 9
-    syscall
-    mov rdx, -4096
-    cmp rax, rdx
-    ja .Lrt_out_of_memory
-    ret
-
-# rdi: what __alloc gave, or null, which does nothing
-__free:
-    test rdi, rdi
-    je .Lrt_free_end
-    mov rcx, qword ptr [rdi - 16]
-    test rcx, rcx
-    je .Lrt_free_mapping
-    lea rdx, [rip + __free_lists]
-    mov rax, qword ptr [rdx + rcx*8]
-    mov qword ptr [rdi], rax
-    mov qword ptr [rdx + rcx*8], rdi
-.Lrt_free_end:
-    ret
-.Lrt_free_mapping:
-    mov rsi, qword ptr [rdi - 8]
-    sub rdi, 16
-    mov eax, 11
+# What the Haard half stands on (runtime.native): the number in rdi and the six
+# arguments in rsi, rdx, rcx, r8, r9 and the stack, moved to where Linux wants them.
+# rax: what the kernel gave, a negative error number when it failed
+__syscall:
+    mov rax, rdi
+    mov rdi, rsi
+    mov rsi, rdx
+    mov rdx, rcx
+    mov r10, r8
+    mov r8, r9
+    mov r9, qword ptr [rsp + 8]
     syscall
     ret
+
+# __alloc and __free are Haard now, in allocator.hd
 
 # ---- the files
 #
@@ -556,8 +458,6 @@ __floor:
     ret
 
 .section .rodata
-__out_of_memory:
-    .asciz "out of memory"
 __index_text:
     .asciz "index "
 __out_of_range_text:
@@ -594,12 +494,6 @@ __stderr_file:
 .bss
 __open_files:
     .zero 8
-__chunk_next:
-    .zero 8
-__chunk_end:
-    .zero 8
-__free_lists:
-    .zero 256
 __stdin_buffer:
     .zero 65536
 __stdout_buffer:

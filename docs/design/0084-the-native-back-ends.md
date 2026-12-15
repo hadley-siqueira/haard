@@ -193,6 +193,21 @@ found a bug of the lowering that had been waiting: five functions held a referen
 the list of signatures across a call that may add one, and declaring the runtime first made
 the list grow there. They hold a copy now.
 
+**What the allocator built** (2026-12-15). `__alloc` and `__free` are Haard, in
+`toolchain/runtime/allocator.hd`, the same design the assembly had: size classes from 32
+bytes to 1 MB over chunks of 4 MB, a free list a class, a larger block its own mapping.
+Its globals start zeroed and are never given a value before `main`, so a program written
+by hand, with no initialiser, has them right. `runtime.native` declares `__syscall`, a
+number and six arguments, and for now `__abort_with`, which stays assembly until the stops
+move; `__syscall` itself is eleven lines of `x86_64_linux.s` moving our convention's
+registers, and the seventh argument from the stack, to Linux's. Three cases were added to
+the runtime's tests: the sixth argument of a system call reaches the kernel (an offset
+that is not a page is refused), a freed block is given out once, and the kernel's own
+refusal of a mapping stops with *out of memory*; the last two were holes the assembly had
+too. Eighteen sabotages, all red, the natives of `runtime.native` taken as functions among
+them. Writing it found that `-1` given to an `i64` parameter is refused
+(`docs/PENDING.md`).
+
 ## How step 3 goes
 
 `src/haard/backend/x86_64_writer.cpp`, by `hdc --emit-asm`, judged by `tests/native`. The order,

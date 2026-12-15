@@ -1,0 +1,102 @@
+# runtime.allocator -- what 'new' and 'delete' call on the native path (record
+# 0084), over Linux's mmap and munmap.
+#
+# A block is a power of two from 32 bytes to 1 MB, with 16 bytes of header
+# before what __alloc gives back, so that is aligned to 16. A freed block goes
+# on its size's list and is the next one given out, so with memory already
+# mapped both calls take a bounded time, which the WCET report needs. Past 1 MB
+# a block is its own mapping, given back to the kernel when freed.
+#
+#   header[0]   its class, the power of two; 0 when it is its own mapping
+#   header[1]   the size of the mapping, when it is one
+#   what __alloc gives back is a free block's link to the next one
+#
+# Its globals are only ever zero at the start, since a program written by hand
+# for the runtime's tests has no initialiser to give them anything else.
+import runtime.native
+
+# the first free block of each class, by its power of two
+let free_lists : usize[32]
+
+# what is left of the chunk small blocks are carved from
+let chunk_next : usize
+let chunk_end : usize
+
+# The size asked, or it stops. A size near the top would wrap around when its
+# header is added, and nothing that large can be mapped anyway
+def __alloc : u8*
+    @size : usize
+
+    if size >= 0x4000000000000000:
+        __abort_with("out of memory")
+
+    let whole = size + 16
+
+    if whole > 0x100000:
+        # the kernel takes it up to a whole page, for both calls
+        let own = map(whole) as usize*
+
+        own[0] = 0
+        own[1] = whole
+
+        return (own + 2) as u8*
+
+    # the smallest class that holds it
+    let power : usize = 5
+    let bytes : usize = 32
+
+    while bytes < whole:
+        bytes += bytes
+        power += 1
+
+    let first = free_lists[power]
+
+    if first != 0:
+        free_lists[power] = (first as usize*)[0]
+
+        return first as u8*
+
+    # what was left of the old chunk is not used again, and is less than 1 MB
+    if chunk_end - chunk_next < bytes:
+        chunk_next = map(0x400000) as usize
+        chunk_end = chunk_next + 0x400000
+
+    let block = chunk_next as usize*
+
+    chunk_next += bytes
+    block[0] = power
+
+    return (block + 2) as u8*
+
+# What __alloc gave, or null, which does nothing
+def __free : void
+    @memory : u8*
+
+    if memory == null:
+        return
+
+    let header = (memory as usize*) - 2
+    let power = header[0]
+
+    if power == 0:
+        __syscall(11, header as i64, header[1] as i64, 0, 0, 0, 0)
+
+        return
+
+    (memory as usize*)[0] = free_lists[power]
+    free_lists[power] = memory as usize
+
+# New memory of the size, read and write, private and anonymous, or it stops.
+# The kernel gives an error as a number from -4095 to -1
+def map : u8*
+    @size : usize
+
+    # no file: its descriptor is -1, written as a local since a negative
+    # literal given to an i64 is refused today (docs/PENDING.md)
+    let no_file : i64 = -1
+    let got = __syscall(9, 0, size as i64, 3, 0x22, no_file, 0)
+
+    if got < 0 and got > -4096:
+        __abort_with("out of memory")
+
+    return got as u8*

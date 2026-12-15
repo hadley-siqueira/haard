@@ -15,9 +15,11 @@ no `std` and no prelude, since the runtime is below them. Nothing imports it. A 
 function named `__` something keeps that name as its label, which is how the call a
 program makes to a native finds it, and every such function goes in, as `main` does.
 The functions of `runtime.native` are natives, as those of `std.low_io` are (record
-0030): what the Haard half stands on in assembly. `hdc --runtime <dir> --emit-asm` with no
-input file writes the Haard half alone, without `__before_main` and `__after_main`, for the
-tests below. Today it is `memory.hd`, with `__copy`.
+0030): what the Haard half stands on in assembly, `__syscall` and, until the stops move,
+`__abort_with`. `hdc --runtime <dir> --emit-asm` with no input file writes the Haard half
+alone, without `__before_main` and `__after_main`, for the tests below. Today it is
+`memory.hd`, with `__copy`, and `allocator.hd`, with `__alloc` and `__free`. Its globals
+start zeroed and nothing gives them a value before `main`.
 
 Nothing but the kernel is below it: no libc, and system calls directly.
 
@@ -39,8 +41,9 @@ start with `.Lrt` or `__`.
 `__io_open_read`, `__io_open_write`, `__io_read`, `__io_at_end`, `__io_write`,
 `__io_close`, `__io_flush`, `__io_stdin`, `__io_stdout`, `__io_stderr`, `__abort`, `__alloc`,
 `__free` and `__floor`, as `std.low_io` and the IR name them; `__abort_with`, for a
-message then a stop; `__index_failed`, for an index out of range; and `__copy`, in Haard,
-for a copy that may overlap. `__pow` is not here: it becomes Haard (record 0084), and until then a
+message then a stop; `__index_failed`, for an index out of range; `__copy`, for a copy that
+may overlap; and `__syscall`, for the Haard half. `__alloc`, `__free` and `__copy` are
+Haard. `__pow` is not here: it becomes Haard (record 0084), and until then a
 program that uses it is told its label is not defined.
 
 **Output follows C's stdio**, since the C++ path is its oracle. `stdout` goes by the
