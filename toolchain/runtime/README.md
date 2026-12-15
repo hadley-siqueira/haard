@@ -18,8 +18,10 @@ The functions of `runtime.native` are natives, as those of `std.low_io` are (rec
 0030): what the Haard half stands on in assembly, `__syscall` and, until the stops move,
 `__abort_with`. `hdc --runtime <dir> --emit-asm` with no input file writes the Haard half
 alone, without `__before_main` and `__after_main`, for the tests below. Today it is
-`memory.hd`, with `__copy`, and `allocator.hd`, with `__alloc` and `__free`. Its globals
-start zeroed and nothing gives them a value before `main`.
+`memory.hd`, with `__copy`; `allocator.hd`, with `__alloc` and `__free`; and `files.hd`,
+with the `__io_` natives and the console. Its globals start zeroed and nothing gives them a
+value before `main`: what has to be set up, the console, is set up by `__open_console`,
+which `_start` calls first.
 
 Nothing but the kernel is below it: no libc, and system calls directly.
 
@@ -42,8 +44,8 @@ start with `.Lrt` or `__`.
 `__io_close`, `__io_flush`, `__io_stdin`, `__io_stdout`, `__io_stderr`, `__abort`, `__alloc`,
 `__free` and `__floor`, as `std.low_io` and the IR name them; `__abort_with`, for a
 message then a stop; `__index_failed`, for an index out of range; `__copy`, for a copy that
-may overlap; and `__syscall`, for the Haard half. `__alloc`, `__free` and `__copy` are
-Haard. `__pow` is not here: it becomes Haard (record 0084), and until then a
+may overlap; and `__syscall`, for the Haard half. All of it but `_start`, `__syscall`,
+the stops and their messages, and `__floor` is Haard. `__pow` is not here: it becomes Haard (record 0084), and until then a
 program that uses it is told its label is not defined.
 
 **Output follows C's stdio**, since the C++ path is its oracle. `stdout` goes by the
@@ -63,4 +65,6 @@ freed. A freed small block never goes back to the kernel. Running out stops with
 written alone by `hdc` first), and `as` and `ld` judge the runtime's bytes as an oracle. Each program runs under a time limit and a file size limit: a wrong one tends
 to loop writing, and would otherwise fill the disk.
 
-**Not proven by a case**: going on after a partial write, which nothing simple provokes.
+**Not proven by a case**: going on after a partial write, and trying a read or a write
+again after a signal (EINTR), which nothing simple provokes; and that closing a file gives
+its descriptor and its memory back, which nothing a program sees shows.

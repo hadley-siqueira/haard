@@ -39,9 +39,9 @@ and 2 of the record's order), and in `make check`. Step 3, the back end in `hdc`
 `delete`; classes, vtables, closures, function values; floats and conversions. Every program of
 `tests/emitter` and `tests/programs` runs natively but one, which calls `__pow`: it waits for
 `pow` written in Haard. The runtime is moving to Haard (record 0084, *How it moves*): the
-casts, the delivery (`hdc --runtime`, `toolchain/runtime/memory.hd` with `__copy`) and the
-allocator (`allocator.hd` over `__syscall`, 2026-12-15) are built; next are the files and
-their buffers, then the stops and their messages, `__floor` and `__pow`.
+casts, the delivery (`hdc --runtime`, `toolchain/runtime/memory.hd` with `__copy`), the
+allocator (`allocator.hd` over `__syscall`) and the files (`files.hd`) are built, the last
+two on 2026-12-15; next are the stops and their messages, then `__floor` and `__pow`.
 Then the bootstrap's steps 2 and 3.
 The other choice is a round of the small bugs of section 1.
 
@@ -127,10 +127,10 @@ The other choice is a round of the small bugs of section 1.
    How a label names its root is still to be spelled.
 3. **PIE as the default on Linux, before a public version** (question 77). The first
    version loads at a fixed address, with the code already position independent.
-4. **The runtime moves to Haard after step 3** (Hadley, 2026-11-05, record 0084): the files
-   over the `__syscall` native, the stops and their messages, `__floor` and `__pow`, with only
-   `_start`, that native and the system call numbers left in assembly. `__copy` and the
-   allocator are Haard already.
+4. **The runtime moves to Haard after step 3** (Hadley, 2026-11-05, record 0084): the stops
+   and their messages, `__floor` and `__pow`, with only `_start`, the `__syscall` native and
+   the system call numbers left in assembly. `__copy`, the allocator and the files are Haard
+   already.
 
 ## 3. Waiting on a decision
 

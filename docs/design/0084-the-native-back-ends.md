@@ -208,6 +208,21 @@ too. Eighteen sabotages, all red, the natives of `runtime.native` taken as funct
 them. Writing it found that `-1` given to an `i64` parameter is refused
 (`docs/PENDING.md`).
 
+**What the files built** (2026-12-15). The `__io_` natives, `__flush_file` and
+`__flush_all` are Haard, in `toolchain/runtime/files.hd`, with C's stdio kept as it was.
+A `File` is a struct of the module, and one a program opens shares a block with its
+buffer. The console's three files and buffers are zeroed globals, which
+`__open_console`, the first thing `_start` calls, gives their descriptors and modes,
+TCGETS included: the zeroed-globals rule holds and nothing waits on `__before_main`. What
+stays in assembly reaches the console through `__io_stdout` and `__io_stderr`, by a
+`__write_byte` of its own, until the stops move. Four cases were added: a file does only
+what it was opened for (a read of one opened to write, a write and a flush of one opened
+to read), files closed in any order leave the list whole, closing `stdout` does not lose
+the files a program opened, and a stop's message goes to `stderr` (with `stdout` closed);
+all four were holes in the tests of the assembly too, found by sabotages that stayed
+green. Twenty-eight sabotages, all red; not proven are trying again after EINTR, going on
+after a partial write, and the `close` and `__free` of a closed file, which no case sees.
+
 ## How step 3 goes
 
 `src/haard/backend/x86_64_writer.cpp`, by `hdc --emit-asm`, judged by `tests/native`. The order,

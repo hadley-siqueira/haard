@@ -1,12 +1,16 @@
 # The runtime of a native Haard program on x86-64 Linux: what libc gave the C++ path
 # (record 0084). Nothing but the kernel is below it.
 #
-#   _start                  calls __before_main, main, __after_main, flushes, exits
+#   _start                  opens the console, calls __before_main, main,
+#                           __after_main, flushes, exits
 #   __syscall               what the Haard half stands on
-#   __io_*, __abort         the natives of std.low_io
+#   __abort                 the native of std.low_io
 #   __abort_with            a message, then __abort
 #   __index_failed          the message of an index out of range, then __abort
 #   __floor                 until the IR has its ffloor instruction
+#
+# The rest is Haard, in the .hd files next to this one: the allocator, the files and
+# the console, which the stops here reach through __io_stdout and __io_stderr.
 #
 # Calling convention, record 0084: whole numbers and pointers in rdi, rsi, rdx, rcx,
 # r8, r9; floats in xmm0-xmm7; the result in rax or xmm0; only rsp and rbp are kept.
@@ -19,21 +23,7 @@
 
 _start:
     xor ebp, ebp
-
-    # a terminal gets its stdout by the line, anything else by the block, as C's
-    # does. TCGETS only works on a terminal
-    sub rsp, 64
-    mov eax, 16
-    mov edi, 1
-    mov esi, 0x5401
-    mov rdx, rsp
-    syscall
-    add rsp, 64
-    test rax, rax
-    jne .Lrt_not_a_terminal
-    lea rax, [rip + __stdout_file]
-    mov byte ptr [rax + 33], 2
-.Lrt_not_a_terminal:
+    call __open_console
     call __before_main
     mov rdi, qword ptr [rsp]
     lea rsi, [rsp + 8]
@@ -46,37 +36,16 @@ _start:
     syscall
     ud2
 
-# every file still open, then the two a program does not close
-__flush_all:
-    push rbp
-    mov rbp, rsp
-    sub rsp, 8
-    mov rax, qword ptr [rip + __open_files]
-    mov qword ptr [rbp - 8], rax
-.Lrt_flush_all_next:
-    mov rdi, qword ptr [rbp - 8]
-    test rdi, rdi
-    je .Lrt_flush_all_console
-    mov rax, qword ptr [rdi + 40]
-    mov qword ptr [rbp - 8], rax
-    call __flush_file
-    jmp .Lrt_flush_all_next
-.Lrt_flush_all_console:
-    lea rdi, [rip + __stdout_file]
-    call __flush_file
-    lea rdi, [rip + __stderr_file]
-    call __flush_file
-    leave
-    ret
-
 # ---- stopping
 
 # What was printed goes out, and then the signal, which is what C's abort() is: a
 # shell reads it as 134. Only the console: C's abort() leaves other files unflushed
 __abort:
-    lea rdi, [rip + __stdout_file]
+    call __io_stdout
+    mov rdi, rax
     call __flush_file
-    lea rdi, [rip + __stderr_file]
+    call __io_stderr
+    mov rdi, rax
     call __flush_file
     mov eax, 39
     syscall
@@ -95,13 +64,13 @@ __abort_with:
     mov rbp, rsp
     sub rsp, 8
     mov qword ptr [rbp - 8], rdi
-    lea rdi, [rip + __stdout_file]
+    call __io_stdout
+    mov rdi, rax
     call __flush_file
     mov rdi, qword ptr [rbp - 8]
     call __write_text
-    lea rdi, [rip + __stderr_file]
-    mov esi, 10
-    call __io_write
+    mov edi, 10
+    call __write_byte
     call __abort
     ud2
 
@@ -112,7 +81,8 @@ __index_failed:
     sub rsp, 16
     mov qword ptr [rbp - 8], rdi
     mov qword ptr [rbp - 16], rsi
-    lea rdi, [rip + __stdout_file]
+    call __io_stdout
+    mov rdi, rax
     call __flush_file
     lea rdi, [rip + __index_text]
     call __write_text
@@ -122,9 +92,8 @@ __index_failed:
     call __write_text
     mov rdi, qword ptr [rbp - 16]
     call __write_number
-    lea rdi, [rip + __stderr_file]
-    mov esi, 10
-    call __io_write
+    mov edi, 10
+    call __write_byte
     call __abort
     ud2
 
@@ -141,10 +110,23 @@ __write_text:
     je .Lrt_write_text_end
     add rax, 1
     mov qword ptr [rbp - 8], rax
-    lea rdi, [rip + __stderr_file]
-    call __io_write
+    mov edi, esi
+    call __write_byte
     jmp .Lrt_write_text_next
 .Lrt_write_text_end:
+    leave
+    ret
+
+# dil: a byte, to stderr
+__write_byte:
+    push rbp
+    mov rbp, rsp
+    sub rsp, 8
+    mov qword ptr [rbp - 8], rdi
+    call __io_stderr
+    mov rdi, rax
+    mov rsi, qword ptr [rbp - 8]
+    call __io_write
     leave
     ret
 
@@ -160,9 +142,8 @@ __write_number:
     jns .Lrt_write_number_digits
     neg rax
     mov qword ptr [rbp - 8], rax
-    lea rdi, [rip + __stderr_file]
-    mov esi, 45
-    call __io_write
+    mov edi, 45
+    call __write_byte
     mov rax, qword ptr [rbp - 8]
 .Lrt_write_number_digits:
     lea rsi, [rbp - 16]
@@ -181,11 +162,10 @@ __write_number:
     lea rcx, [rbp - 16]
     cmp rax, rcx
     jae .Lrt_write_number_end
-    movzx esi, byte ptr [rax]
+    movzx edi, byte ptr [rax]
     add rax, 1
     mov qword ptr [rbp - 8], rax
-    lea rdi, [rip + __stderr_file]
-    call __io_write
+    call __write_byte
     jmp .Lrt_write_number_next
 .Lrt_write_number_end:
     leave
@@ -213,243 +193,6 @@ __syscall:
 
 # __alloc and __free are Haard now, in allocator.hd
 
-# ---- the files
-#
-#   [file + 0]    the descriptor
-#   [file + 8]    its buffer
-#   [file + 16]   the position in it
-#   [file + 24]   how much a read found
-#   [file + 32]   a read has met the end
-#   [file + 33]   0 read, 1 write by the block, 2 write by the line
-#   [file + 34]   1 when __alloc made it
-#   [file + 40]   the next open file; [file + 48] the one before
-
-__io_stdin:
-    lea rax, [rip + __stdin_file]
-    ret
-
-__io_stdout:
-    lea rax, [rip + __stdout_file]
-    ret
-
-__io_stderr:
-    lea rax, [rip + __stderr_file]
-    ret
-
-# rdi: the path. rax: the file, or null
-__io_open_read:
-    xor esi, esi
-    xor edx, edx
-    mov ecx, 0
-    jmp __open
-
-# O_WRONLY | O_CREAT | O_TRUNC, 0666, and the umask does the rest, as fopen's
-__io_open_write:
-    mov esi, 0x241
-    mov edx, 0x1B6
-    mov ecx, 1
-
-# rdi: the path, rsi: the flags, rdx: the permissions, rcx: the mode of the file
-__open:
-    push rbp
-    mov rbp, rsp
-    sub rsp, 16
-    mov qword ptr [rbp - 8], rcx
-    mov eax, 2
-    syscall
-    test rax, rax
-    js .Lrt_open_failed
-    mov qword ptr [rbp - 16], rax
-    mov edi, 65600
-    call __alloc
-    mov rcx, qword ptr [rbp - 16]
-    mov qword ptr [rax], rcx
-    lea rcx, [rax + 64]
-    mov qword ptr [rax + 8], rcx
-    mov qword ptr [rax + 16], 0
-    mov qword ptr [rax + 24], 0
-    mov byte ptr [rax + 32], 0
-    mov rcx, qword ptr [rbp - 8]
-    mov byte ptr [rax + 33], cl
-    mov byte ptr [rax + 34], 1
-
-    # first in the list of what is open
-    mov rcx, qword ptr [rip + __open_files]
-    mov qword ptr [rax + 40], rcx
-    mov qword ptr [rax + 48], 0
-    test rcx, rcx
-    je .Lrt_open_first
-    mov qword ptr [rcx + 48], rax
-.Lrt_open_first:
-    mov qword ptr [rip + __open_files], rax
-    leave
-    ret
-.Lrt_open_failed:
-    xor eax, eax
-    leave
-    ret
-
-# rdi: the file. al: the byte, and what it gives at the end is not to be read
-__io_read:
-    cmp byte ptr [rdi + 33], 0
-    jne .Lrt_read_at_end
-    cmp byte ptr [rdi + 32], 0
-    jne .Lrt_read_at_end
-    mov rax, qword ptr [rdi + 16]
-    cmp rax, qword ptr [rdi + 24]
-    jae .Lrt_read_refill
-.Lrt_read_take:
-    mov rdx, qword ptr [rdi + 8]
-    movzx ecx, byte ptr [rdx + rax]
-    add rax, 1
-    mov qword ptr [rdi + 16], rax
-    mov eax, ecx
-    ret
-.Lrt_read_refill:
-    push rbp
-    mov rbp, rsp
-    sub rsp, 8
-    mov qword ptr [rbp - 8], rdi
-
-    # a program that asks the console waits on it, so what it wrote goes first: all
-    # of stderr, and stdout if it is by the line. C's does the same
-    lea rax, [rip + __stdin_file]
-    cmp rdi, rax
-    jne .Lrt_read_system_call
-    lea rdi, [rip + __stderr_file]
-    call __flush_file
-    lea rdi, [rip + __stdout_file]
-    cmp byte ptr [rdi + 33], 2
-    jne .Lrt_read_system_call
-    call __flush_file
-.Lrt_read_system_call:
-    mov rax, qword ptr [rbp - 8]
-    mov edi, dword ptr [rax]
-    mov rsi, qword ptr [rax + 8]
-    mov edx, 65536
-    xor eax, eax
-    syscall
-
-    # -4 is EINTR, which is nothing. Any other failure ends the file, as for C
-    cmp rax, -4
-    je .Lrt_read_system_call
-    mov rdi, qword ptr [rbp - 8]
-    leave
-    test rax, rax
-    jle .Lrt_read_met_end
-    mov qword ptr [rdi + 24], rax
-    xor eax, eax
-    jmp .Lrt_read_take
-.Lrt_read_met_end:
-    mov byte ptr [rdi + 32], 1
-.Lrt_read_at_end:
-    mov eax, 0xFF
-    ret
-
-# rdi: the file. al: whether a read has met the end
-__io_at_end:
-    movzx eax, byte ptr [rdi + 32]
-    ret
-
-# rdi: the file, sil: the byte
-__io_write:
-    movzx eax, byte ptr [rdi + 33]
-    test eax, eax
-    je .Lrt_write_end
-    mov rdx, qword ptr [rdi + 8]
-    mov rcx, qword ptr [rdi + 16]
-    mov byte ptr [rdx + rcx], sil
-    add rcx, 1
-    mov qword ptr [rdi + 16], rcx
-    cmp rcx, 65536
-    jae __flush_file
-    cmp eax, 2
-    jne .Lrt_write_end
-    cmp sil, 10
-    je __flush_file
-.Lrt_write_end:
-    ret
-
-# rdi: the file
-__io_flush:
-    jmp __flush_file
-
-# Its buffer goes out, whole. stderr was unbuffered to C, so what it holds was, as far
-# as anyone can tell, written before anything of stdout's that goes out now
-__flush_file:
-    push rbp
-    mov rbp, rsp
-    sub rsp, 16
-    mov qword ptr [rbp - 8], rdi
-    lea rax, [rip + __stdout_file]
-    cmp rdi, rax
-    jne .Lrt_flush_this
-    lea rdi, [rip + __stderr_file]
-    call __flush_file
-.Lrt_flush_this:
-    mov qword ptr [rbp - 16], 0
-.Lrt_flush_more:
-    mov rax, qword ptr [rbp - 8]
-    cmp byte ptr [rax + 33], 0
-    je .Lrt_flush_end
-    mov rdx, qword ptr [rax + 16]
-    mov rcx, qword ptr [rbp - 16]
-    sub rdx, rcx
-    jle .Lrt_flush_done
-    mov rsi, qword ptr [rax + 8]
-    add rsi, rcx
-    mov edi, dword ptr [rax]
-    mov eax, 1
-    syscall
-    cmp rax, -4
-    je .Lrt_flush_more
-
-    # any other failure loses what is left, as for C: there is no one to tell
-    test rax, rax
-    jle .Lrt_flush_done
-    add qword ptr [rbp - 16], rax
-    jmp .Lrt_flush_more
-.Lrt_flush_done:
-    mov rax, qword ptr [rbp - 8]
-    mov qword ptr [rax + 16], 0
-.Lrt_flush_end:
-    leave
-    ret
-
-# rdi: the file
-__io_close:
-    push rbp
-    mov rbp, rsp
-    sub rsp, 8
-    mov qword ptr [rbp - 8], rdi
-    call __flush_file
-    mov rax, qword ptr [rbp - 8]
-    mov edi, dword ptr [rax]
-    mov eax, 3
-    syscall
-    mov rdi, qword ptr [rbp - 8]
-    cmp byte ptr [rdi + 34], 0
-    je .Lrt_close_end
-
-    # out of the list of what is open
-    mov rax, qword ptr [rdi + 40]
-    mov rcx, qword ptr [rdi + 48]
-    test rax, rax
-    je .Lrt_close_no_next
-    mov qword ptr [rax + 48], rcx
-.Lrt_close_no_next:
-    test rcx, rcx
-    je .Lrt_close_was_first
-    mov qword ptr [rcx + 40], rax
-    jmp .Lrt_close_free
-.Lrt_close_was_first:
-    mov qword ptr [rip + __open_files], rax
-.Lrt_close_free:
-    call __free
-.Lrt_close_end:
-    leave
-    ret
-
 # ---- numbers
 
 # xmm0, rounded towards minus infinity, exactly
@@ -462,41 +205,3 @@ __index_text:
     .asciz "index "
 __out_of_range_text:
     .asciz " out of range for length "
-
-.data
-__stdin_file:
-    .quad 0
-    .quad __stdin_buffer
-    .quad 0
-    .quad 0
-    .byte 0, 0, 0
-    .balign 8
-    .quad 0, 0
-
-__stdout_file:
-    .quad 1
-    .quad __stdout_buffer
-    .quad 0
-    .quad 0
-    .byte 0, 1, 0
-    .balign 8
-    .quad 0, 0
-
-__stderr_file:
-    .quad 2
-    .quad __stderr_buffer
-    .quad 0
-    .quad 0
-    .byte 0, 2, 0
-    .balign 8
-    .quad 0, 0
-
-.bss
-__open_files:
-    .zero 8
-__stdin_buffer:
-    .zero 65536
-__stdout_buffer:
-    .zero 65536
-__stderr_buffer:
-    .zero 65536
