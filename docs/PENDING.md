@@ -31,7 +31,7 @@ against `**`* (record 0057 amended), and *a class value given to a `T&` of
 its base is copied on the C++ path* (fixed in `Emitter::emit_conversion`,
 case `a_derived_class_is_its_base_by_reference`).
 
-## Where we stopped (2026-12-15)
+## Where we stopped (2026-12-18)
 
 The assembler and the runtime of record 0084 are built, in `toolchain/`, x86-64 only (steps 1
 and 2 of the record's order), and in `make check`. Step 3, the back end in `hdc`, is built
@@ -40,8 +40,8 @@ and 2 of the record's order), and in `make check`. Step 3, the back end in `hdc`
 `tests/emitter` and `tests/programs` runs natively but one, which calls `__pow`: it waits for
 `pow` written in Haard. The runtime is moving to Haard (record 0084, *How it moves*): the
 casts, the delivery (`hdc --runtime`, `toolchain/runtime/memory.hd` with `__copy`), the
-allocator (`allocator.hd` over `__syscall`) and the files (`files.hd`) are built, the last
-two on 2026-12-15; next are the stops and their messages, then `__floor` and `__pow`.
+allocator (`allocator.hd` over `__syscall`), the files (`files.hd`, both 2026-12-15) and the
+stops with their messages (`stops.hd`, 2026-12-18) are built; next are `__floor` and `__pow`.
 Then the bootstrap's steps 2 and 3.
 The other choice is a round of the small bugs of section 1.
 
@@ -127,9 +127,9 @@ The other choice is a round of the small bugs of section 1.
    How a label names its root is still to be spelled.
 3. **PIE as the default on Linux, before a public version** (question 77). The first
    version loads at a fixed address, with the code already position independent.
-4. **The runtime moves to Haard after step 3** (Hadley, 2026-11-05, record 0084): the stops
-   and their messages, `__floor` and `__pow`, with only `_start`, the `__syscall` native and
-   the system call numbers left in assembly. `__copy`, the allocator and the files are Haard
+4. **The runtime moves to Haard after step 3** (Hadley, 2026-11-05, record 0084): `__floor`
+   and `__pow` are left, with only `_start`, the `__syscall` native and the system call
+   numbers to stay in assembly. `__copy`, the allocator, the files and the stops are Haard
    already.
 
 ## 3. Waiting on a decision

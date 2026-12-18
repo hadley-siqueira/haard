@@ -14,7 +14,3 @@ def __syscall : i64
     @f : i64
     pass
 
-# A text ending in a zero to stderr, and then a stop. Until the stops are Haard
-def __abort_with : void
-    @message : char*
-    pass

@@ -1,0 +1,106 @@
+# runtime.stops -- how a native program stops when it cannot go on (record 0084):
+# what C's abort() is, and the messages that come before it, which go to stderr.
+#
+# What was printed goes out first, so a message never comes before what the
+# program wrote before the stop. Only the console: C's abort() leaves the files a
+# program opened as they are.
+import runtime.native
+import runtime.files
+
+# The console goes out, stderr first as __flush_file does for stdout, and then
+# SIGABRT, as C's abort() raises it: put back to what it does by default and let
+# through, since a program may be started with it ignored or blocked. A shell
+# reads the signal as 134, and the exit after it, which nothing should reach, says
+# the same
+def __abort : void
+    __flush_file(__io_stdout())
+
+    # rt_sigaction's struct, all zero: SIG_DFL, no flags, nothing masked
+    let action : u64[4]
+
+    action[0] = 0
+    action[1] = 0
+    action[2] = 0
+    action[3] = 0
+    __syscall(13, 6, (&action[0]) as i64, 0, 8, 0, 0)
+
+    # SIG_UNBLOCK of the set holding signal 6 alone
+    let blocked : u64[1]
+
+    blocked[0] = 32
+    __syscall(14, 1, (&blocked[0]) as i64, 0, 8, 0, 0)
+
+    let me = __syscall(39, 0, 0, 0, 0, 0, 0)
+
+    __syscall(62, me, 6, 0, 0, 0, 0)
+    __syscall(231, 134, 0, 0, 0, 0, 0)
+
+# The message, which ends in a zero, on a line of its own, and then the stop
+def __abort_with : void
+    @message : char*
+
+    __flush_file(__io_stdout())
+    write_text(message)
+    write_byte('\n')
+    __abort()
+
+# What check_index stops at: the index is read as signed, since a negative one is
+# what a very large one usually was
+def __index_failed : void
+    @index : i64
+    @length : usize
+
+    __flush_file(__io_stdout())
+    write_text("index ")
+    write_number(index)
+    write_text(" out of range for length ")
+    write_digits(length as u64)
+    write_byte('\n')
+    __abort()
+
+def write_byte : void
+    @c : char
+
+    __io_write(__io_stderr(), c)
+
+def write_text : void
+    @text : char*
+
+    let i : usize = 0
+
+    while text[i] != '\0':
+        write_byte(text[i])
+        i += 1
+
+# A negative number's magnitude is taken as a u64, which wraps and so holds even
+# the smallest, which has no positive of its own
+def write_number : void
+    @n : i64
+
+    if n >= 0:
+        write_digits(n as u64)
+
+        return
+
+    write_byte('-')
+    write_digits(0 - (n as u64))
+
+# Its digits are made last first, and twenty is the most a u64 has
+def write_digits : void
+    @n : u64
+
+    let digits : u8[20]
+    let count : usize = 0
+    let left = n
+
+    while true:
+        digits[count] = ((left % 10) as u8) + 48
+        count += 1
+        left = left / 10
+
+        if left == 0:
+            break
+
+    while count > 0:
+        count -= 1
+        write_byte(digits[count] as char)

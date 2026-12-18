@@ -14,6 +14,7 @@
 # Its globals are only ever zero at the start, since a program written by hand
 # for the runtime's tests has no initialiser to give them anything else.
 import runtime.native
+import runtime.stops
 
 # the first free block of each class, by its power of two
 let free_lists : usize[32]

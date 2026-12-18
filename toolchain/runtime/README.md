@@ -15,11 +15,11 @@ no `std` and no prelude, since the runtime is below them. Nothing imports it. A 
 function named `__` something keeps that name as its label, which is how the call a
 program makes to a native finds it, and every such function goes in, as `main` does.
 The functions of `runtime.native` are natives, as those of `std.low_io` are (record
-0030): what the Haard half stands on in assembly, `__syscall` and, until the stops move,
-`__abort_with`. `hdc --runtime <dir> --emit-asm` with no input file writes the Haard half
+0030): what the Haard half stands on in assembly, `__syscall`. `hdc --runtime <dir> --emit-asm` with no input file writes the Haard half
 alone, without `__before_main` and `__after_main`, for the tests below. Today it is
-`memory.hd`, with `__copy`; `allocator.hd`, with `__alloc` and `__free`; and `files.hd`,
-with the `__io_` natives and the console. Its globals start zeroed and nothing gives them a
+`memory.hd`, with `__copy`; `allocator.hd`, with `__alloc` and `__free`; `files.hd`,
+with the `__io_` natives and the console; and `stops.hd`, with `__abort`, `__abort_with`,
+`__index_failed` and their messages. Its globals start zeroed and nothing gives them a
 value before `main`: what has to be set up, the console, is set up by `__open_console`,
 which `_start` calls first.
 
@@ -44,15 +44,16 @@ start with `.Lrt` or `__`.
 `__io_close`, `__io_flush`, `__io_stdin`, `__io_stdout`, `__io_stderr`, `__abort`, `__alloc`,
 `__free` and `__floor`, as `std.low_io` and the IR name them; `__abort_with`, for a
 message then a stop; `__index_failed`, for an index out of range; `__copy`, for a copy that
-may overlap; and `__syscall`, for the Haard half. All of it but `_start`, `__syscall`,
-the stops and their messages, and `__floor` is Haard. `__pow` is not here: it becomes Haard (record 0084), and until then a
+may overlap; and `__syscall`, for the Haard half. All of it but `_start`, `__syscall`
+and `__floor` is Haard. `__pow` is not here: it becomes Haard (record 0084), and until then a
 program that uses it is told its label is not defined.
 
 **Output follows C's stdio**, since the C++ path is its oracle. `stdout` goes by the
 block, or by the line on a terminal; `stderr` looks unbuffered, and is held only to the
 end of a line, or until anything else would go out or wait, which costs a system call a
 line and not one a byte. Everything open is flushed at the end of a program. `__abort` lets
-out only the console and raises `SIGABRT`.
+out only the console and raises `SIGABRT` as C's `abort()` does: put back to its default
+and unblocked first, since a program may be started with it ignored or blocked.
 
 **The allocator** has size classes, powers of two from 32 bytes to 1 MB, each with a free
 list, carved from chunks of 4 MB. With memory already mapped each call takes a bounded
@@ -66,5 +67,6 @@ written alone by `hdc` first), and `as` and `ld` judge the runtime's bytes as an
 to loop writing, and would otherwise fill the disk.
 
 **Not proven by a case**: going on after a partial write, and trying a read or a write
-again after a signal (EINTR), which nothing simple provokes; and that closing a file gives
-its descriptor and its memory back, which nothing a program sees shows.
+again after a signal (EINTR), which nothing simple provokes; that closing a file gives
+its descriptor and its memory back, which nothing a program sees shows; and the exit
+`__abort` makes after its signal, which nothing reaches once the signal is let through.

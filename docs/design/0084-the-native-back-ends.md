@@ -223,6 +223,20 @@ all four were holes in the tests of the assembly too, found by sabotages that st
 green. Twenty-eight sabotages, all red; not proven are trying again after EINTR, going on
 after a partial write, and the `close` and `__free` of a closed file, which no case sees.
 
+**What the stops built** (2026-12-18). `__abort`, `__abort_with` and `__index_failed` are
+Haard, in `toolchain/runtime/stops.hd`, with the messages they write to `stderr` through
+`__io_write`: the text, a signed number, and the digits of a `u64`, which hold the
+magnitude of the smallest `i64` since `0 - (n as u64)` wraps. `runtime.native` keeps
+`__syscall` alone, and the allocator imports `runtime.stops`, a cycle with
+`runtime.files` the module loop takes. `__abort` is C's `abort()` more closely than the
+assembly was: `SIGABRT` is put back to its default and unblocked before it is raised, so
+a program started with it ignored or blocked, which it inherits, still dies of it. One
+case was added, `abort_is_a_signal`: a child with `SIGABRT` ignored and blocked calls
+`__abort`, and its parent says the signal that ended it; it closed a hole of the
+assembly's too, where raising no signal at all was green, since a shell reads the exit
+after it as the same 134. Twenty-six sabotages, all red but one: the exit after the
+signal, which nothing reaches. `x86_64_linux.s` is `_start`, `__syscall` and `__floor`.
+
 ## How step 3 goes
 
 `src/haard/backend/x86_64_writer.cpp`, by `hdc --emit-asm`, judged by `tests/native`. The order,
