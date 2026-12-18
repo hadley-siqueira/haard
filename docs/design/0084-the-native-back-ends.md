@@ -285,8 +285,9 @@ but for the last bit of 11 of 625 (glibc's is correctly rounded, fdlibm's nearly
 agrees on every bit of 2 million, and fdlibm's answer is not glibc's in the last bit for
 8.5% of the pairs. The worst is 694 ulp, at `|y| > 2 ** 31` with `x` within `2 ** -20` of
 one, the one branch that computes `log2(x)` by a short series: there `ivln2_h * t` has 54
-significant bits and is rounded, an error `y` multiplies. Whether fdlibm's C gives the same
-bits there is still to be run. One case, `tests/native/cases/floats_raise_to_a_power`,
+significant bits and is rounded, an error `y` multiplies. fdlibm's own C (netlib's `e_pow.c`
+with C99's two cases, compiled apart) gives the same bits as the port on 10 million pairs,
+the worst point among them: the 694 ulp are fdlibm's, not the port's. One case, `tests/native/cases/floats_raise_to_a_power`,
 asks exact answers three ways live (C99's cases, a square root, a negative base, zeros and
 infinities of either sign, too large and too small, a subnormal answer, an `f32`), and gives
 glibc's exit code too; `floats_raise_and_floor` in `tests/lowering` prints the package's IR.

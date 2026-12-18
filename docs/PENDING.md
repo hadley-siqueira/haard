@@ -137,9 +137,9 @@ The other choice is a round of the small bugs of section 1.
    to carry it too, or to be told where it is.
 5. **`pow`'s worst case** (record 0084, *What `pow` built*): 694 ulp from glibc's at
    `|y| > 2 ** 31` with `x` within `2 ** -20` of one, the branch of fdlibm that takes
-   `log2(x)` from a short series. Still to run: whether fdlibm's own C gives the same bits
-   there, which tells a fault of the port from one of fdlibm; and then whether to mend
-   the branch, as later libraries did. No suite measures the accuracy against glibc.
+   `log2(x)` from a short series. fdlibm's own C gives the same bits there and on 10
+   million pairs, so the error is fdlibm's, not the port's. Left: whether to mend the
+   branch, as later libraries did. No suite measures the accuracy against glibc.
 
 ## 3. Waiting on a decision
 
