@@ -45,8 +45,9 @@ start with `.Lrt` or `__`.
 and `__free`, as `std.low_io` and the IR name them; `__abort_with`, for a
 message then a stop; `__index_failed`, for an index out of range; `__copy`, for a copy that
 may overlap; and `__syscall`, for the Haard half. All of it but `_start` and `__syscall`
-is Haard. A float's `//` needs nothing here: it is the IR's `ffloor` instruction. `__pow` is not here: it becomes Haard (record 0084), and until then a
-program that uses it is told its label is not defined.
+is Haard. A float's `//` needs nothing here: it is the IR's `ffloor` instruction, and its
+`**` calls the `__pow` of the support package inside `hdc` (record 0084), which every
+program is compiled with on all three paths.
 
 **Output follows C's stdio**, since the C++ path is its oracle. `stdout` goes by the
 block, or by the line on a terminal; `stderr` looks unbuffered, and is held only to the

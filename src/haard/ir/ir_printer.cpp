@@ -264,6 +264,7 @@ void IrPrinter::print_inst(std::ostream& out, IrFunction& function,
     case IR_FPTRUNC:
     case IR_PTRTOINT:
     case IR_INTTOPTR:
+    case IR_BITCAST:
         line += name + " " + type(function.values[inst.a].type) + " "
               + value(inst.a) + " to " + type(inst.type);
         break;

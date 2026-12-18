@@ -11,6 +11,9 @@
 #include <vector>
 
 namespace haard {
+    // no module: the support package of a compilation that only parsed
+    const u32 INVALID_MODULE = 0xffffffff;
+
     class TypeCollector;
     // Every module of one program, and the loop that finds them.
     //
@@ -55,6 +58,22 @@ namespace haard {
 
             // INVALID_ROOT when there is no runtime
             u32 get_runtime_root();
+
+            // Record 0084: the support package, 'support.math', which is what
+            // an operator needs and no instruction gives -- a float's '**' --
+            // written in Haard. Its source is inside hdc, and it is compiled
+            // with every program on all three paths under a root named
+            // 'support' that sees only itself and gets no prelude, as the
+            // runtime's. Nothing imports it; what reaches it is the compiler.
+            // INVALID_MODULE once stop_after_parsing was asked for
+            u32 get_support_root();
+            u32 get_support_module();
+
+            // whether a free function of this module is one of the support
+            // package's intrinsics, 'bits_of' and 'f64_of_bits': declared
+            // there with a 'pass' body, which the compiler writes -- a
+            // 'bitcast' in the IR, a memcpy on the C++ path
+            bool is_intrinsic(Module* module, const std::string& name);
 
             // Stop once the entry file has been scanned and parsed, running
             // nothing after it. What '--pretty-print' asks for: the printer
@@ -173,6 +192,11 @@ namespace haard {
             bool has_table;
 
             u32 runtime_root;
+
+            u32 support_root;
+            u32 support_module;
+
+            void add_support();
 
             // as it was given, for a message
             std::filesystem::path runtime_directory;

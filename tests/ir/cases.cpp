@@ -203,7 +203,7 @@ static void every_integer_operation(Fixture& f) {
 }
 
 static void floats_and_conversions(Fixture& f) {
-    f.function("floats", {f.f32, f.b8}, f.f64, IR_FORM_STRUCTURED);
+    f.function("floats", {f.f32, f.b8, f.f64}, f.f64, IR_FORM_STRUCTURED);
 
     IrValueId x = f.build.parameter(0);
     IrValueId byte = f.build.parameter(1);
@@ -234,6 +234,14 @@ static void floats_and_conversions(Fixture& f) {
     IrValueId as_number = f.build.convert(IR_PTRTOINT, f.b64, cell, f.at());
 
     f.build.convert(IR_INTTOPTR, f.ptr, as_number, f.at());
+
+    IrValueId narrow_bits = f.build.convert(IR_BITCAST, f.b32, s, f.at());
+
+    f.build.convert(IR_BITCAST, f.f32, narrow_bits, f.at());
+
+    IrValueId wide_bits = f.build.convert(IR_BITCAST, f.b64, f.build.parameter(2), f.at());
+
+    f.build.convert(IR_BITCAST, f.f64, wide_bits, f.at());
 
     IrValueId flag = f.build.binary(IR_FLT, f.f32, s, x, f.at());
     IrValueId pick = f.build.select(f.f32, flag, s, x, f.at());
@@ -614,6 +622,18 @@ static void verifier_a_float_operation_on_whole_numbers(Fixture& f) {
     IrValueId two = f.number(f.b32, 2);
 
     f.build.binary(IR_FADD, f.b32, one, two, f.at());
+    f.build.ret(f.at());
+}
+
+static void verifier_a_bitcast_of_another_width(Fixture& f) {
+    f.function("f", {f.f32}, NOTHING, IR_FORM_STRUCTURED);
+    f.build.convert(IR_BITCAST, f.b64, f.build.parameter(0), f.at());
+    f.build.ret(f.at());
+}
+
+static void verifier_a_bitcast_of_one_kind(Fixture& f) {
+    f.function("f", {f.b64}, NOTHING, IR_FORM_STRUCTURED);
+    f.build.convert(IR_BITCAST, f.b64, f.build.parameter(0), f.at());
     f.build.ret(f.at());
 }
 
@@ -1512,6 +1532,8 @@ static const Case CASES[] = {
     {"verifier_a_float_operation_on_whole_numbers",
      verifier_a_float_operation_on_whole_numbers},
     {"verifier_a_floor_of_a_whole_number", verifier_a_floor_of_a_whole_number},
+    {"verifier_a_bitcast_of_another_width", verifier_a_bitcast_of_another_width},
+    {"verifier_a_bitcast_of_one_kind", verifier_a_bitcast_of_one_kind},
     {"verifier_an_ordered_comparison_of_floats",
      verifier_an_ordered_comparison_of_floats},
     {"verifier_a_widening_that_narrows", verifier_a_widening_that_narrows},

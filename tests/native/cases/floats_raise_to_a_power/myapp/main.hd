@@ -1,0 +1,85 @@
+# A float's '**' is the support package's pow (record 0084), the same bits on all
+# three paths, so this asks for answers that are exact as well: C99's special
+# cases, x ** 0.5 as a square root, x ** 2 as x * x, a negative base, a zero and an
+# infinity of either sign, an answer too large or too small, and a subnormal one.
+# The exit status adds up one bit per thing that held.
+def main : i32
+    let result = 0
+    let zero : f64 = 0.0
+    let one : f64 = 1.0
+    let nan = zero / zero
+    let infinite = one / zero
+    let negative_zero = -zero
+
+    # whole numbers, both ways
+    let two : f64 = 2.0
+    let ten : f64 = 10.0
+    let three : f64 = 3.0
+
+    if two ** ten == 1024.0 and two ** (-three) == 0.125 and three ** three == 27.0 and ten ** 22.0 == 10000000000000000000000.0:
+        result += 1
+
+    # C99: x ** 0 is 1 for a NaN x, 1 ** y for a NaN y, and (-1) ** +-inf is 1;
+    # anything else with a NaN is a NaN
+    let minus_one = -one
+    let half = nan ** two
+
+    if nan ** zero == 1.0 and one ** nan == 1.0 and minus_one ** infinite == 1.0 and minus_one ** (-infinite) == 1.0 and half != half:
+        result += 2
+
+    # x ** 0.5 is the square root, correctly rounded, a subnormal x's too; and
+    # x ** 2 is x * x. And 0.5 ** 0.25 is fdlibm's, whose last bit is not
+    # glibc's 0.8408964152537145: what shows that the C++ path calls Haard
+    let four : f64 = 4.0
+    let tiny : f64 = 2.0 ** -1072.0
+    let root_of_two = two ** 0.5
+    let fourth = 0.5 ** 0.25
+
+    # one whose square the general way is a bit below x * x
+    let squared : f64 = 3.6957580921872104
+
+    if four ** 0.5 == 2.0 and root_of_two == 1.4142135623730951 and tiny ** 0.5 == 2.0 ** -536.0 and squared ** two == squared * squared and fourth == 0.8408964152537146:
+        result += 4
+
+    # a negative base: an odd whole number keeps the sign, an even one does
+    # not, and a fraction is a NaN; an odd one past 2 ** 21 too, whose low
+    # word says it is odd
+    let minus_two = -two
+    let odd = minus_two ** three
+    let fraction = minus_two ** 0.5
+    let large_odd : f64 = 2097153.0
+
+    if odd == -8.0 and minus_two ** four == 16.0 and minus_two ** (-three) == -0.125 and fraction != fraction and minus_one ** large_odd == minus_one:
+        result += 8
+
+    # a zero and an infinity of either sign; the sign of a zero shows in one
+    # over it
+    let below = negative_zero ** three
+    let minus_infinite = -infinite
+
+    if zero ** (-one) == infinite and negative_zero ** (-one) == minus_infinite and one / below < 0.0 and one / (zero ** three) > 0.0 and minus_infinite ** three == minus_infinite and one / (minus_infinite ** (-three)) < 0.0 and infinite ** (-two) == 0.0:
+        result += 16
+
+    # too large and too small, and an exponent past 2 ** 64; and one too large
+    # only once the product is taken, which the overflow check is for
+    let huge_y : f64 = 1.0e20
+    let large : f64 = 1.0e300
+
+    if large ** four == infinite and ten ** 400.0 == infinite and ten ** (-400.0) == 0.0 and 0.5 ** huge_y == 0.0 and two ** huge_y == infinite and minus_two ** huge_y == infinite:
+        result += 32
+
+    # a subnormal answer, through scalbn: the smallest there is, and one above
+    if two ** (-1074.0) == 4.9406564584124654e-324 and two ** (-1073.0) == 2.0 * 4.9406564584124654e-324 and 0.5 ** 1074.0 == 4.9406564584124654e-324:
+        result += 64
+
+    # an f32's is an f64's, cut back
+    let base : f32 = 1.5
+    let power : f32 = 2.0
+
+    let wide_root = 1.5 ** 0.5
+    let narrow_root = base ** 0.5
+
+    if base ** power == 2.25 and narrow_root == (wide_root as f32):
+        result += 128
+
+    return result

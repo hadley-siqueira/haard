@@ -3,7 +3,7 @@
 Status: **decided**, 2026-11-04, with the spelling of a label's root still open
 (below). Hadley answered questions 71-77 of `notes/ir-questions.md`, then ten more
 questions one at a time; the table is his. **Steps 1 and 2 of the order below are built, in
-`toolchain/`, 2026-11-05, and step 3 is built, 2026-12-08, but for `__pow`.** The reasoning behind the first seven is in
+`toolchain/`, 2026-11-05, and step 3 is built, 2026-12-08, `__pow` last, 2026-12-18.** The reasoning behind the first seven is in
 `notes/ir-questions-explained.md`.
 
 | | |
@@ -27,6 +27,7 @@ questions one at a time; the table is his. **Steps 1 and 2 of the order below ar
 | **Debug information is DWARF, written by our tools, in parts**: `.debug_line` early, since it helps debug the back end itself, reaching the tool through a directive of ours; `.debug_info` later. The symbol table comes first (above). **A format and a debugger of our own would be interesting in the future**, since they could know everything about Haard, enums and generics included | **decided**, Hadley, 2026-11-04 |
 | **`floor` is an IR instruction, `ffloor`** (`roundsd`, which needs SSE4.1, on x86-64, `frintm` on ARM64). Its result is exact, so no implementation can disagree | **decided**, Hadley, 2026-11-04 |
 | **`pow` is written in software, in Haard, in `std`, of good quality**: an algorithm such as fdlibm's, using the machine's ordinary float operations, the same on every target and on all three paths. A crude `exp(y * log(x))` measured a worst of 102 ulp against libm and 7.3 on average, and would change programs' results when improved. It may come last in the back end; until then the C++ path keeps libm's | **decided**, Hadley, 2026-11-04 |
+| **How `pow` is written** (Hadley, 2026-12-18, three questions, each the recommendation): **in a support package of Haard that `hdc` compiles with every program on all three paths**, as the runtime is on the native one, so `**` needs no import and gives the same bits everywhere, and the trimmed copies of `std/` in the tests do not change; **a port of fdlibm's `e_pow.c`**, under 1 ulp, constants and no tables, keeping Sun's notice; and **the bits of a float through intrinsics the compiler knows**, such as `bits_of(x : f64) -> u64` and `f64_of_bits(b : u64) -> f64`, a `bitcast` instruction in the IR and `memcpy` on the C++ path, where a pointer cast would break strict aliasing. **The support package is inside `hdc`**: its Haard source is built into the binary, as the emitter carries its C++ helpers' text, so no flag is given and nothing is searched (record 0010), and only what a program reaches of it is written; the `hdc` of the bootstrap will need a way to carry it too | **decided**, Hadley, 2026-12-18 |
 | **The first goal of the back end is a correct result, not speed.** If need be, the worst case can go entirely to software, with no help from the hardware | **decided**, Hadley, 2026-11-04: *"o objetivo inicial é garantir que o backend produza resultado correto e não velocidade de execução"* |
 | Labels keep their readable names, `"std.io.print(i32)"`, natively, with parallel builds to `.o` in mind | **asked**, Hadley; two points are open, under *Names* |
 
@@ -141,8 +142,8 @@ gives and what a program has to define. What the back end has to know:
 - **`__abort_with(message)`** is how an instruction that stops says why. A failed
   `check_index` has its own, `__index_failed(index, length)`, since its message writes two
   numbers; it came with step 3's part 2, with `__copy`.
-- **`__pow` is not there**, as the table above allows; `__floor` was, until `ffloor`
-  (2026-12-18).
+- **`__pow` was not there**, as the table above allowed, until the support package
+  (2026-12-18); `__floor` was, until `ffloor` (2026-12-18).
 
 Output follows C's stdio, the C++ path being its oracle. The one difference is held on
 purpose and cannot be told from outside but in time: `stderr` is held to the end of a line,
@@ -177,6 +178,7 @@ it is. The allocator cannot use `new`, and nothing there may depend on a global 
 - **Everything but `_start` and `__syscall` moves**, in parts, each proven by sabotage:
   the allocator; the files and their buffers; `__abort`, `__abort_with`, `__index_failed`
   and their messages; `__copy`; `__floor`; and last `__pow`, the one program left.
+  **All of it is built** (2026-12-18): `x86_64_linux.s` is `_start` and `__syscall`.
 
 **What the delivery built** (2026-12-09). `hdc --runtime <dir>` opens a root named
 `runtime` on that directory and interns its every module after the program's, so module 0
@@ -251,6 +253,55 @@ of a whole number). `tests/ir` prints it and refuses it on a whole number. Eight
 sabotages, all red; the narrow branch is not reached from Haard, which always floors an
 `f64`, and only `tests/ir` prints it.
 
+**What `pow` built** (2026-12-18). A float's `**` calls `__pow`, which is Haard on all three
+paths: the C++ path's `__power_f` calls it instead of `std::pow`, the IR calls it instead of
+a native, and the interpreter has no `__pow` of its own any more. It lives in the **support
+package**, `src/haard/support/math.hd`, which `compilation.cpp` carries by `#embed` (so the
+suites that build the compiler by hand need nothing more, and `-MMD` sees the file), and
+which every compilation adds as the module `support.math`, under a root `support` with no
+directory, seeing only itself, with no prelude, after everything the program reached, so no
+module's index moved. The IR lowers only what is reached, and the C++ path writes the
+package only when a float's `**` was written, its prototypes above the helpers and its
+bodies below them, so no golden of `tests/emitter` changed. Its `__` names keep their bare
+form, as the runtime's do.
+
+`__pow`, `sqrt` and `scalbn` are fdlibm's (`e_pow.c` 1.5, `e_sqrt.c` 1.3, `s_scalbn.c` 1.3,
+from netlib), line by line, Sun's notices kept, with FreeBSD's and musl's two changes for
+C99: `1 ** y` is 1 for a NaN `y`, and `(-1) ** +-inf` is 1. That is what the C++ path gave
+before, through glibc. `sqrt` is ported rather than made an instruction: IEEE's square root
+is correctly rounded, so any correct one gives the same bits, and an `fsqrt` can come later
+as speed alone. A float's words come from two **intrinsics** declared in the package with a
+`pass` body, `bits_of(x : f64) -> u64` and `f64_of_bits(bits : u64) -> f64`: the statement
+checker lets the body be, the lowerer writes a `bitcast`, and the C++ path a `memcpy`
+(`<cstring>` only then). The f32 pair waits for something to need it.
+
+**`bitcast`** is a new instruction: a whole number and a float of one width, either way,
+which the interpreter and the x86-64 writer move as they are, since a slot holds a float's
+bits as a whole number's. The verifier's width of an `f32` is 32 now; it was 64, read only
+by the widening checks, where no float goes.
+
+Measured against glibc on the C++ path, 8 million random pairs: the special values agree
+but for the last bit of 11 of 625 (glibc's is correctly rounded, fdlibm's nearly), `sqrt`
+agrees on every bit of 2 million, and fdlibm's answer is not glibc's in the last bit for
+8.5% of the pairs. The worst is 694 ulp, at `|y| > 2 ** 31` with `x` within `2 ** -20` of
+one, the one branch that computes `log2(x)` by a short series: there `ivln2_h * t` has 54
+significant bits and is rounded, an error `y` multiplies. Whether fdlibm's C gives the same
+bits there is still to be run. One case, `tests/native/cases/floats_raise_to_a_power`,
+asks exact answers three ways live (C99's cases, a square root, a negative base, zeros and
+infinities of either sign, too large and too small, a subnormal answer, an `f32`), and gives
+glibc's exit code too; `floats_raise_and_floor` in `tests/lowering` prints the package's IR.
+`tests/native` writes every program now, and its count of what is not written lost its
+`__pow`. Of 27 sabotages, 11 came back red at first, and none of the 16 in `math.hd` but
+one: three paths that call one `pow` agree when it is wrong, and the case's exit code was
+asked of none of them. So a case of `tests/native` may hold a file `expected` with how all
+three have to end, and the case asks `0.5 ** 0.25`, where fdlibm's last bit is not glibc's
+(the C++ path calling libm again ends 251, not 255); 13 went red. The three left wanted an
+input only their branch sees, found by running `math.hd` with the branch taken out:
+`3.6957580921872104 ** 2`, a bit below `x * x` the general way; `(-1) ** 2097153`, odd by
+its low word; and `1.0e300 ** 4`, a finite answer with no overflow check. All 27 red. The suites that print every module (`compilation`, `type_table`,
+`resolution_table`) leave the package out, and `tests/compilation` says only if it is not
+last or does not build.
+
 ## How step 3 goes
 
 `src/haard/backend/x86_64_writer.cpp`, by `hdc --emit-asm`, judged by `tests/native`. The order,
@@ -263,7 +314,7 @@ each with programs running:
    built first, across modules too, which `globals_end_last_built_first` checks.
 4. **Built.** Classes, vtables, enums, tuples, closures, function values.
 5. **Built.** Floats and conversions.
-6. **Built but for `__pow`.** All of `tests/emitter` and `tests/programs`.
+6. **Built.** All of `tests/emitter` and `tests/programs`, `__pow` last (2026-12-18).
 
 **Every value lives in eight bytes of the frame, zero extended from its width**, as the
 interpreter holds it, and an instruction works in 64 bits and cuts the result to its width.
@@ -335,7 +386,7 @@ nothing reads them: a store writes four bytes, and `to_xmm` reads four.
 1. **Built.** The assembler in Haard for x86-64, refusing what it does not know, with `as`
    as the oracle in its tests.
 2. **Built.** The natives and `_start`, with a small program running with no C.
-3. **Built, but for `__pow`.** The back end in `hdc`, running `tests/emitter` natively as a
+3. **Built** (`__pow` last, 2026-12-18). The back end in `hdc`, running `tests/emitter` natively as a
    third path beside C++ and the IR, which are its oracle.
 4. The bootstrap's steps 2 and 3.
 5. ARM64, then the processor, through the same tool.

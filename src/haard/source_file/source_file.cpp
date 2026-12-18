@@ -35,6 +35,13 @@ void SourceFile::open(const std::filesystem::path& path) {
     map_lines();
 };
 
+void SourceFile::open_text(const std::filesystem::path& name,
+                           const std::string& text) {
+    path = name;
+    content = text;
+    map_lines();
+}
+
 // offset where each line begins. Line 1 is line_starts[0], and a file always
 // has at least one line, even when it is empty
 void SourceFile::map_lines() {

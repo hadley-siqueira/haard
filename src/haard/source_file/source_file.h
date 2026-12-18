@@ -19,6 +19,11 @@ namespace haard {
         public:
             void open(const std::filesystem::path& path);
 
+            // a source no file holds, under the name its diagnostics give:
+            // what hdc carries inside itself (record 0084's support package)
+            void open_text(const std::filesystem::path& name,
+                           const std::string& text);
+
             size_t size();
 
             char char_at(size_t index);

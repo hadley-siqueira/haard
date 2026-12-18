@@ -36,6 +36,16 @@ bool FunctionLowerer::lower(u32 module, u32 node, IrObjectId function) {
     begin(module, function);
     query.set_module(this->module);
 
+    // record 0084: an intrinsic of the support package, whose 'pass' body
+    // is this: its one parameter's bits, read as the other kind
+    if (compilation->is_intrinsic(this->module,
+                                  query.get_declaration_name(node))) {
+        build.ret(result,
+                  build.convert(IR_BITCAST, result, build.parameter(0), at(node)),
+                  at(node));
+        return true;
+    }
+
     u32 own = this->module->get_symbols()->candidate_of(node);
     std::vector<u32> written = signature_of(module, own);
     u8 shape = owner->shape_of(function);

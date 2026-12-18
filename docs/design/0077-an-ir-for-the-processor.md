@@ -480,7 +480,8 @@ is a few instructions, or one where the hardware has it (`fptosi` traps out of
 range, so it needs a test first: at `|x| >= 2^52`, or on a NaN, `x` is already
 the answer), while a `pow` needs `exp`, `log` and IEEE's special cases.
 *Amended 2026-12-18, record 0084:* `//` on a float is the `ffloor` instruction now, after
-the `fdiv`, and `__floor` is gone; `__pow` stays a native until `pow` is Haard.
+the `fdiv`, and `__floor` is gone; and `**` calls the support package's `__pow`, Haard on
+all three paths, and is no native either.
 
 The second oracle stage 4 planned now runs: all of `tests/programs`, the real
 `std/`, goes through the interpreter and must print and end as its C++ did. So

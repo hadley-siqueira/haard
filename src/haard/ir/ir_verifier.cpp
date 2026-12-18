@@ -348,7 +348,8 @@ void IrVerifier::verify_types(IrInstId id) {
     case IR_FPEXT:
     case IR_FPTRUNC:
     case IR_PTRTOINT:
-    case IR_INTTOPTR: {
+    case IR_INTTOPTR:
+    case IR_BITCAST: {
         if (!operand(id, inst.a, "first", none)) {
             return;
         }
@@ -379,6 +380,13 @@ void IrVerifier::verify_types(IrInstId id) {
 
         case IR_PTRTOINT:
             right = is_pointer(from) && is_integer(inst.type);
+            break;
+
+        // a whole number and a float of one width, either way
+        case IR_BITCAST:
+            right = ((is_integer(from) && is_float(inst.type))
+                     || (is_float(from) && is_integer(inst.type)))
+                 && width(from) == width(inst.type);
             break;
 
         default:
@@ -911,6 +919,7 @@ u32 IrVerifier::width(IrTypeId type) {
         return 16;
 
     case IR_B32:
+    case IR_F32:
         return 32;
 
     default:

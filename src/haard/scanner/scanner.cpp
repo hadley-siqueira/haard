@@ -164,6 +164,19 @@ void Scanner::get_tokens(const std::filesystem::path& path) {
     create_eof_token();
 }
 
+void Scanner::get_tokens(const std::filesystem::path& name,
+                         const std::string& text) {
+    reset();
+    tokens->reset();
+    source_file->open_text(name, text);
+
+    while (has_next()) {
+        get_token();
+    }
+
+    create_eof_token();
+}
+
 void Scanner::get_token() {
     if (is_newline()) {
         advance();

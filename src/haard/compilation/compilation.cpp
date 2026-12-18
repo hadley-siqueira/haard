@@ -15,9 +15,20 @@
 
 using namespace haard;
 
+// Record 0084: the support package's source, carried inside hdc so that no
+// flag gives it and nothing searches for it (record 0010). '#embed' and not a
+// generated file, so the suites that build the compiler by hand need nothing
+// more, and g++'s '-MMD' rebuilds this file when that one changes
+static const char SUPPORT_MATH[] = {
+#embed "../support/math.hd"
+    , 0
+};
+
 Compilation::Compilation() {
     has_table = false;
     runtime_root = INVALID_ROOT;
+    support_root = INVALID_ROOT;
+    support_module = INVALID_MODULE;
     parsing_only = false;
 }
 
@@ -62,6 +73,20 @@ u32 Compilation::get_runtime_root() {
     return runtime_root;
 }
 
+u32 Compilation::get_support_root() {
+    return support_root;
+}
+
+u32 Compilation::get_support_module() {
+    return support_module;
+}
+
+bool Compilation::is_intrinsic(Module* module, const std::string& name) {
+    return support_module != INVALID_MODULE
+        && module == modules[support_module]
+        && (name == "bits_of" || name == "f64_of_bits");
+}
+
 bool Compilation::build(const std::filesystem::path& entry) {
     u32 root = INVALID_ROOT;
 
@@ -99,6 +124,7 @@ bool Compilation::build(const std::filesystem::path& entry) {
         intern(file, runtime_root);
     }
 
+
     // the list grows while it is walked, and that is the loop: everything an
     // import reached is appended and will be visited in its turn
     for (u32 i = 0; i < modules.size(); i++) {
@@ -119,6 +145,12 @@ bool Compilation::build(const std::filesystem::path& entry) {
             lower_sugar(i);
             collect_symbols(i);
         }
+
+        // once everything the program reached is in, the support package,
+        // so every module keeps the index it had before there was one
+        if (i + 1 == modules.size() && support_module == INVALID_MODULE) {
+            add_support();
+        }
     }
 
     if (parsing_only) {
@@ -131,6 +163,20 @@ bool Compilation::build(const std::filesystem::path& entry) {
     check_overrides();
 
     return !has_errors();
+}
+
+// A root with no directory claims no file, as the prelude's does, and the
+// module's name is given rather than read off a path
+void Compilation::add_support() {
+    support_root = finder.open_root("support", "");
+    support_module = (u32) modules.size();
+
+    Module* module = new Module();
+
+    module->set_root(support_root);
+    module->set_name("support.math");
+    modules.push_back(module);
+    paths.push_back("<hdc>/support/math.hd");
 }
 
 void Compilation::stop_after_parsing() {
@@ -202,7 +248,11 @@ void Compilation::load(u32 index) {
     scanner.set_module(module);
 
     try {
-        scanner.get_tokens(paths[index]);
+        if (index == support_module) {
+            scanner.get_tokens(paths[index], SUPPORT_MATH);
+        } else {
+            scanner.get_tokens(paths[index]);
+        }
     } catch (const std::exception& failure) {
         // SourceFile::open throws when the file is missing or unreadable.
         // The finder checked that every imported file is there, so this is
@@ -295,8 +345,9 @@ void Compilation::resolve_imports(u32 index) {
 // No alias, so 'resolve_qualified' never sees these -- an alias is something
 // record 0008 makes the author write, and nobody wrote this
 void Compilation::add_prelude(u32 index) {
-    if (modules[index]->get_root() == runtime_root
-        && runtime_root != INVALID_ROOT) {
+    if ((modules[index]->get_root() == runtime_root
+         && runtime_root != INVALID_ROOT)
+        || index == support_module) {
         return;
     }
 

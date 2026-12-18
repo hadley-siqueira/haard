@@ -479,8 +479,11 @@ bool X8664Writer::write_instruction(IrFunction& function, IrInstId id) {
 
     case IR_TRUNC:
     case IR_ZEXT:
+    // a float's slot holds its bits as a whole number's does, so a bitcast
+    // moves them as they are
     case IR_PTRTOINT:
     case IR_INTTOPTR:
+    case IR_BITCAST:
         load("rax", inst.a);
         mask(width_of(inst.type));
         store_result(inst);

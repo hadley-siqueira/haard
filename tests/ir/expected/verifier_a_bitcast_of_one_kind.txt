@@ -1,0 +1,7 @@
+func @f(%1: b64) {
+>>%2 = bitcast b64 %1 to b64
+  ret
+}
+
+verifier:
+    @f, bitcast #1: cannot convert b64 to b64

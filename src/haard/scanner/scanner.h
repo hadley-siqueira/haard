@@ -10,6 +10,8 @@ namespace haard {
 
         public:
             void get_tokens(const std::filesystem::path& path);
+            void get_tokens(const std::filesystem::path& name,
+                            const std::string& text);
             void set_module(Module* module);
 
         public:

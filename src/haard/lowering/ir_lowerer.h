@@ -143,8 +143,9 @@ namespace haard {
             IrObjectId deallocator();
 
             // '__pow', over f64, what a float's '**' comes down to (record
-            // 0057): declared the first time it is asked for, as C's 'pow'
-            // on the C++ path. A float's '//' is the 'ffloor' instruction
+            // 0057): the support package's, in Haard (record 0084), lowered
+            // the first time it is asked for. A float's '//' is the 'ffloor'
+            // instruction
             IrObjectId power_of_floats();
 
             // the object a function's candidate became, 0 when none. Only
@@ -336,7 +337,6 @@ namespace haard {
 
             IrObjectId alloc_native;
             IrObjectId free_native;
-            IrObjectId pow_native;
 
             // record 0051: the function the program starts at when 'main'
             // takes one list, 0 when it does not, and that 'main's candidate

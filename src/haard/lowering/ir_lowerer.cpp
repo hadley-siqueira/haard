@@ -12,7 +12,6 @@ IrLowerer::IrLowerer() {
     program = nullptr;
     alloc_native.index = 0;
     free_native.index = 0;
-    pow_native.index = 0;
     entry_of_list.index = 0;
     entry_taking = 0;
     next_body = 0;
@@ -155,14 +154,21 @@ IrObjectId IrLowerer::deallocator() {
 }
 
 IrObjectId IrLowerer::power_of_floats() {
-    if (pow_native.index == 0) {
-        IrTypeId real = program->get_types()->scalar(IR_F64);
+    u32 support = compilation->get_support_module();
+    Module* module = compilation->get_module(support);
+    AstQuery query;
 
-        pow_native =
-            program->add_native("__pow", program->signature({real, real}, real));
+    query.set_module(module);
+
+    for (u32 function : query.get_functions()) {
+        if (query.get_declaration_name(function) == "__pow") {
+            return function_of(support,
+                               module->get_symbols()->candidate_of(function));
+        }
     }
 
-    return pow_native;
+    fail("the support package has no '__pow'");
+    return {0};
 }
 
 IrObjectId IrLowerer::function_of(u32 module, u32 candidate) {
@@ -374,9 +380,11 @@ bool IrLowerer::declare_function(u32 i, u32 node, u32 holder) {
         name = types->get_aggregate(translator.translate_declaration(i, holder))
                    ->name
              + "." + name;
-    } else if (in_runtime(i) && name.compare(0, 2, "__") == 0) {
+    } else if ((in_runtime(i) || i == compilation->get_support_module())
+               && name.compare(0, 2, "__") == 0) {
         // record 0084: what the runtime gives keeps the name a native is
-        // called by, and the call finds it when hasm puts the two together
+        // called by, and the call finds it when hasm puts the two together;
+        // the support package's '__pow' keeps it too, to be read as one
     } else if (!(i == 0 && name == "main")) {
         name = module->get_name().size() > 0 ? module->get_name() + "." + name
                                              : name;

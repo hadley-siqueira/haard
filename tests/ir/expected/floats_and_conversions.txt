@@ -1,68 +1,76 @@
-func @floats(%1: f32, %2: b8) -> f64 {
-  %3 = fadd f32 %1, %1
-  %4 = fsub f32 %3, %1
-  %5 = fmul f32 %4, %1
-  %6 = fdiv f32 %5, %1
-  %7 = fneg f32 %6
-  %8 = ffloor f32 %7
-  %9 = feq f32 %8, %1
-  %10 = fne f32 %8, %1
-  %11 = flt f32 %8, %1
-  %12 = fle f32 %8, %1
-  %13 = fgt f32 %8, %1
-  %14 = fge f32 %8, %1
-  %15 = zext b8 %2 to b32
-  %16 = sext b8 %2 to b64
-  %17 = trunc b32 %15 to b16
-  %18 = sitofp b64 %16 to f64
-  %19 = uitofp b32 %15 to f32
-  %20 = fptosi f32 %8 to b32
-  %21 = fptoui f32 %8 to b64
-  %22 = slot b64
-  %23 = ptrtoint ptr %22 to b64
-  %24 = inttoptr b64 %23 to ptr
-  %25 = flt f32 %8, %1
-  %26 = select f32 %25, %8, %1
-  %27 = fpext f32 %26 to f64
-  %28 = fptrunc f64 %27 to f32
-  %29 = fpext f32 %26 to f64
-  ret f64 %29
+func @floats(%1: f32, %2: b8, %3: f64) -> f64 {
+  %4 = fadd f32 %1, %1
+  %5 = fsub f32 %4, %1
+  %6 = fmul f32 %5, %1
+  %7 = fdiv f32 %6, %1
+  %8 = fneg f32 %7
+  %9 = ffloor f32 %8
+  %10 = feq f32 %9, %1
+  %11 = fne f32 %9, %1
+  %12 = flt f32 %9, %1
+  %13 = fle f32 %9, %1
+  %14 = fgt f32 %9, %1
+  %15 = fge f32 %9, %1
+  %16 = zext b8 %2 to b32
+  %17 = sext b8 %2 to b64
+  %18 = trunc b32 %16 to b16
+  %19 = sitofp b64 %17 to f64
+  %20 = uitofp b32 %16 to f32
+  %21 = fptosi f32 %9 to b32
+  %22 = fptoui f32 %9 to b64
+  %23 = slot b64
+  %24 = ptrtoint ptr %23 to b64
+  %25 = inttoptr b64 %24 to ptr
+  %26 = bitcast f32 %9 to b32
+  %27 = bitcast b32 %26 to f32
+  %28 = bitcast f64 %3 to b64
+  %29 = bitcast b64 %28 to f64
+  %30 = flt f32 %9, %1
+  %31 = select f32 %30, %9, %1
+  %32 = fpext f32 %31 to f64
+  %33 = fptrunc f64 %32 to f32
+  %34 = fpext f32 %31 to f64
+  ret f64 %34
 }
 
 verifier: ok
 
 after flatten:
 
-func @floats(%1: f32, %2: b8) -> f64 {
+func @floats(%1: f32, %2: b8, %3: f64) -> f64 {
 ^1:
-  %3 = fadd f32 %1, %1
-  %4 = fsub f32 %3, %1
-  %5 = fmul f32 %4, %1
-  %6 = fdiv f32 %5, %1
-  %7 = fneg f32 %6
-  %8 = ffloor f32 %7
-  %9 = feq f32 %8, %1
-  %10 = fne f32 %8, %1
-  %11 = flt f32 %8, %1
-  %12 = fle f32 %8, %1
-  %13 = fgt f32 %8, %1
-  %14 = fge f32 %8, %1
-  %15 = zext b8 %2 to b32
-  %16 = sext b8 %2 to b64
-  %17 = trunc b32 %15 to b16
-  %18 = sitofp b64 %16 to f64
-  %19 = uitofp b32 %15 to f32
-  %20 = fptosi f32 %8 to b32
-  %21 = fptoui f32 %8 to b64
-  %22 = slot b64
-  %23 = ptrtoint ptr %22 to b64
-  %24 = inttoptr b64 %23 to ptr
-  %25 = flt f32 %8, %1
-  %26 = select f32 %25, %8, %1
-  %27 = fpext f32 %26 to f64
-  %28 = fptrunc f64 %27 to f32
-  %29 = fpext f32 %26 to f64
-  ret f64 %29
+  %4 = fadd f32 %1, %1
+  %5 = fsub f32 %4, %1
+  %6 = fmul f32 %5, %1
+  %7 = fdiv f32 %6, %1
+  %8 = fneg f32 %7
+  %9 = ffloor f32 %8
+  %10 = feq f32 %9, %1
+  %11 = fne f32 %9, %1
+  %12 = flt f32 %9, %1
+  %13 = fle f32 %9, %1
+  %14 = fgt f32 %9, %1
+  %15 = fge f32 %9, %1
+  %16 = zext b8 %2 to b32
+  %17 = sext b8 %2 to b64
+  %18 = trunc b32 %16 to b16
+  %19 = sitofp b64 %17 to f64
+  %20 = uitofp b32 %16 to f32
+  %21 = fptosi f32 %9 to b32
+  %22 = fptoui f32 %9 to b64
+  %23 = slot b64
+  %24 = ptrtoint ptr %23 to b64
+  %25 = inttoptr b64 %24 to ptr
+  %26 = bitcast f32 %9 to b32
+  %27 = bitcast b32 %26 to f32
+  %28 = bitcast f64 %3 to b64
+  %29 = bitcast b64 %28 to f64
+  %30 = flt f32 %9, %1
+  %31 = select f32 %30, %9, %1
+  %32 = fpext f32 %31 to f64
+  %33 = fptrunc f64 %32 to f32
+  %34 = fpext f32 %31 to f64
+  ret f64 %34
 }
 
 verifier: ok

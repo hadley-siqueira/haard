@@ -14,7 +14,7 @@ here, by its output and exit code:
 
 | | |
 |---|---|
-| `cases/` | written for this suite, one thing each, built and run **live** three ways: C++, the IR's interpreter and native |
+| `cases/` | written for this suite, one thing each, built and run **live** three ways: C++, the IR's interpreter and native; a file `expected` in one, `--- exit: N` and what it prints, says how all three have to end, since three paths that call the same support package (record 0084) may agree and all be wrong |
 | `widths.sh` | a generated program per whole number type: its edge values, each against each, through every operator, folded into the exit code; the same three ways |
 | `../emitter/cases` | against what its golden says the C++ path did |
 | `../programs/cases` | the same |

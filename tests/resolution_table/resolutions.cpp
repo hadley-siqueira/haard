@@ -188,6 +188,11 @@ int main(int argc, char* argv[]) {
     for (u32 i = 0; i < compilation.get_module_count(); i++) {
         Module* module = compilation.get_module(i);
 
+        // record 0084's support package is the compiler's, not the program's
+        if (i == compilation.get_support_module()) {
+            continue;
+        }
+
         if (!module->is_parsed()) {
             continue;
         }

@@ -69,6 +69,7 @@ static const IrOpcodeInfo OPCODES[] = {
     {"fptrunc", 0, false},
     {"ptrtoint", 0, false},
     {"inttoptr", 0, false},
+    {"bitcast", 0, false},
 
     {"select", 0, false},
 

@@ -96,8 +96,10 @@ namespace haard {
             void emit_forward_declarations();
             void emit_types();
             void emit_prototypes();
+            void emit_prototypes_of(u32 module_index);
             void emit_globals();
             void emit_bodies();
+            void emit_bodies_of(u32 module_index);
 
             // a type and everything it needs complete before it: its base and
             // every field it holds by value. The set is what makes it a walk
@@ -586,6 +588,13 @@ namespace haard {
             // is C's abort() and so needs <cstdlib> -- included only then, so
             // every other program's head stays the three it always had
             bool needs_abort;
+
+            // whether the support package's intrinsics were written, whose
+            // bodies are a memcpy and so need <cstring> (record 0084)
+            bool needs_memcpy;
+
+            // the C++ name of one of the support package's free functions
+            std::string support_function(const std::string& name);
 
             std::ostringstream constants;
             u32 constant_count;

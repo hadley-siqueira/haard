@@ -165,9 +165,31 @@ int main(int argc, char* argv[]) {
 
     std::cout << "modules:\n";
 
+    // record 0084's support package is the compiler's and not the program's,
+    // so it is not listed: what is asked of it is said only when it fails.
+    // It comes after everything the program reached, so no module's index
+    // moved for it, and it builds with no word
+    u32 support = compilation.get_support_module();
+
+    if (support != INVALID_MODULE) {
+        Module* module = compilation.get_module(support);
+
+        if (support + 1 != compilation.get_module_count()) {
+            std::cout << "--- the support package is not the last module\n";
+        }
+
+        if (!module->is_parsed() || module->get_logger()->has_errors()) {
+            std::cout << "--- the support package does not build\n";
+        }
+    }
+
     for (u32 i = 0; i < compilation.get_module_count(); i++) {
         Module* module = compilation.get_module(i);
         AstQuery query;
+
+        if (i == support) {
+            continue;
+        }
 
         std::cout << "    " << i << " " << name_of(module) << "  "
                   << show(module->get_source_file()->get_path()) << '\n';
@@ -228,6 +250,10 @@ int main(int argc, char* argv[]) {
     // every tree the loop built, against the same file parsed on its own
     for (u32 i = 0; i < compilation.get_module_count(); i++) {
         Module* module = compilation.get_module(i);
+
+        if (i == support) {
+            continue;
+        }
 
         if (module->is_parsed() && !parsed_the_same_alone(module)) {
             std::cout << "--- parsed alone: " << module->get_name()

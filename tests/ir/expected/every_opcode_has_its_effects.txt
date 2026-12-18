@@ -52,6 +52,7 @@ fpext:
 fptrunc:
 ptrtoint:
 inttoptr:
+bitcast:
 select:
 slot:
 load: reads

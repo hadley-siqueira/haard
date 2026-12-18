@@ -443,6 +443,7 @@ u64 IrInterpreter::execute(Frame& frame, IrFunction& function, IrInstId id,
     case IR_FPTRUNC:
     case IR_PTRTOINT:
     case IR_INTTOPTR:
+    case IR_BITCAST:
         made = convert(opcode, function.values[inst.a].type, inst.type,
                        values[inst.a]);
         break;
@@ -757,12 +758,6 @@ u64 IrInterpreter::native(IrObjectId id, const std::vector<u64>& arguments) {
         return 0;
     }
 
-    // what a float's '**' comes down to (record 0057), as the C++ path's
-    // helper calls it
-    if (name == "__pow" && arguments.size() == 2) {
-        return from_f64(std::pow(as_f64(arguments[0]), as_f64(arguments[1])));
-    }
-
     // what is not written is the garbage pattern, as a slot's is
     if (name == "__alloc" && arguments.size() == 1) {
         if (arguments[0] > ((u64) 1 << 30)) {
@@ -1013,6 +1008,7 @@ u64 IrInterpreter::convert(IrOpcode opcode, IrTypeId from, IrTypeId to,
     case IR_ZEXT:
     case IR_PTRTOINT:
     case IR_INTTOPTR:
+    case IR_BITCAST:
         return mask(value, width);
 
     case IR_SEXT:

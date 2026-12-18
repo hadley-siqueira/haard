@@ -173,6 +173,11 @@ int main(int argc, char* argv[]) {
         Module* module = compilation.get_module(i);
         SymbolTable* symbols = module->get_symbols();
 
+        // record 0084's support package is the compiler's, not the program's
+        if (i == compilation.get_support_module()) {
+            continue;
+        }
+
         if (!module->is_parsed()) {
             continue;
         }

@@ -80,6 +80,10 @@ namespace haard {
         IR_PTRTOINT,
         IR_INTTOPTR,
 
+        // the same bits read as the other kind, a whole number and a float of
+        // one width (record 0084): what a float's bits are to a 'pow'
+        IR_BITCAST,
+
         IR_SELECT,
 
         // memory: aggregates are never values, always slots (question 80)

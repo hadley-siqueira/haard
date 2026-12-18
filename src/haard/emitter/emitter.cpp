@@ -81,6 +81,7 @@ Emitter::Emitter() {
     needs_floor_division_floating = false;
     needs_move_tag = false;
     needs_abort = false;
+    needs_memcpy = false;
     needs_index = false;
     needs_float_fit = false;
     self = "this";
@@ -151,6 +152,7 @@ bool Emitter::emit(std::ostream& stream) {
     reached_helpers.clear();
     needs_move_tag = false;
     needs_abort = false;
+    needs_memcpy = false;
     needs_index = false;
     needs_float_fit = false;
     self = "this";
@@ -210,6 +212,22 @@ bool Emitter::emit(std::ostream& stream) {
     std::string body = out.str();
 
     out.str("");
+
+    // Record 0084: the support package, when the program reached it, which
+    // is only through a float's '**' today. Its prototypes go above the
+    // helpers, which call '__pow', and its bodies below them, since they may
+    // reach a helper of their own: so they are written before the helpers are
+    std::string support_prototypes;
+
+    if (needs_power_floating) {
+        emit_prototypes_of(compilation->get_support_module());
+        support_prototypes = out.str() + "\n";
+        out.str("");
+        emit_bodies_of(compilation->get_support_module());
+        body += out.str();
+        out.str("");
+    }
+
     // Record 0041's table first of the three: a fixed array literal in the
     // constants below may hold nothing that names a symbol today, and a
     // global may -- so the one thing everything else can point into is
@@ -226,8 +244,9 @@ bool Emitter::emit(std::ostream& stream) {
     std::string arithmetic = emit_arithmetic_helpers();
 
     out << forward << (needs_abort ? "#include <cstdlib>\n\n" : "")
+        << (needs_memcpy ? "#include <cstring>\n\n" : "")
         << (needs_move_tag ? "struct __haard_move {};\n\n" : "")
-        << functions.str() << head << callables.str()
+        << functions.str() << head << support_prototypes << callables.str()
         << emit_symbol_table() << arithmetic << constants.str()
         << closure_bodies.str() << body;
 
@@ -1851,28 +1870,34 @@ void Emitter::emit_structors(u32 module_index, u32 declaration,
 // Section three. Every free function, so a body may call one written below it
 void Emitter::emit_prototypes() {
     for (u32 i = 0; i < compilation->get_module_count(); i++) {
-        Module* module = compilation->get_module(i);
-        AstQuery query;
-
-        query.set_module(module);
-
-        for (u32 function : query.get_functions()) {
-            if (is_generic(i, function)) {
-                continue;
-            }
-
-            u32 candidate = module->get_symbols()->candidate_of(function);
-
-            if (candidate == 0) {
-                continue;
-            }
-
-            emit_signature(i, function, name_of(i, candidate), true);
-            out << ";\n";
+        if (i != compilation->get_support_module()) {
+            emit_prototypes_of(i);
         }
     }
 
     out << "\n";
+}
+
+void Emitter::emit_prototypes_of(u32 i) {
+    Module* module = compilation->get_module(i);
+    AstQuery query;
+
+    query.set_module(module);
+
+    for (u32 function : query.get_functions()) {
+        if (is_generic(i, function)) {
+            continue;
+        }
+
+        u32 candidate = module->get_symbols()->candidate_of(function);
+
+        if (candidate == 0) {
+            continue;
+        }
+
+        emit_signature(i, function, name_of(i, candidate), true);
+        out << ";\n";
+    }
 }
 
 // Between the prototypes and the bodies, because a global's value may call a
@@ -1902,43 +1927,50 @@ void Emitter::emit_globals() {
 }
 
 // Section four. Every body, free functions and methods alike, with nothing
-// left that could need something below it
+// left that could need something below it. The support package's are not
+// here: they are written only if the program reached it, which is known once
+// these are
 void Emitter::emit_bodies() {
     for (u32 i = 0; i < compilation->get_module_count(); i++) {
-        Module* module = compilation->get_module(i);
-        AstQuery query;
+        if (i != compilation->get_support_module()) {
+            emit_bodies_of(i);
+        }
+    }
+}
 
-        query.set_module(module);
+void Emitter::emit_bodies_of(u32 i) {
+    Module* module = compilation->get_module(i);
+    AstQuery query;
 
-        for (u32 function : query.get_functions()) {
-            if (is_generic(i, function)) {
-                continue;
-            }
+    query.set_module(module);
 
-            emit_function_body(i, function, 0);
+    for (u32 function : query.get_functions()) {
+        if (is_generic(i, function)) {
+            continue;
         }
 
-        for (u32 declaration : query.get_declarations()) {
-            AstNodeKind kind = kind_of(i, declaration);
+        emit_function_body(i, function, 0);
+    }
 
-            if (kind != AST_CLASS && kind != AST_STRUCT && kind != AST_UNION
-                    && kind != AST_ENUM
-                || is_generic(i, declaration)) {
-                continue;
+    for (u32 declaration : query.get_declarations()) {
+        AstNodeKind kind = kind_of(i, declaration);
+
+        if (kind != AST_CLASS && kind != AST_STRUCT && kind != AST_UNION
+                && kind != AST_ENUM
+            || is_generic(i, declaration)) {
+            continue;
+        }
+
+        for (u32 member : query.get_members(declaration)) {
+            if (kind_of(i, member) == AST_FUNCTION && !is_generic(i, member)) {
+                emit_function_body(i, member, declaration);
             }
+        }
 
-            for (u32 member : query.get_members(declaration)) {
-                if (kind_of(i, member) == AST_FUNCTION
-                    && !is_generic(i, member)) {
-                    emit_function_body(i, member, declaration);
-                }
-            }
+        u32 candidate = module->get_symbols()->candidate_of(declaration);
 
-            u32 candidate = module->get_symbols()->candidate_of(declaration);
-
-            if (candidate != 0) {
-                emit_structors(i, declaration, name_of(i, candidate), true);
-            }
+        if (candidate != 0) {
+            emit_structors(i, declaration, name_of(i, candidate), true);
         }
     }
 }
@@ -2018,14 +2050,27 @@ std::string Emitter::native_body(u32 module_index, u32 node) {
     Module* module = compilation->get_module(module_index);
     AstQuery query;
 
-    if (module->get_name() != "std.low_io") {
-        return "";
-    }
-
     query.set_module(module);
 
     std::string name = query.get_declaration_name(node);
     std::vector<u32> params = query.get_params(node);
+
+    // record 0084's intrinsics: a float's bits through memory C++ allows,
+    // where a pointer of the other type would break strict aliasing
+    if (compilation->is_intrinsic(module, name)) {
+        bool to_bits = name == "bits_of";
+
+        needs_memcpy = true;
+
+        return std::string(to_bits ? "uint64_t" : "double")
+             + " bits; std::memcpy(&bits, &"
+             + name_at_param(module_index, params[0])
+             + ", sizeof(bits)); return bits;";
+    }
+
+    if (module->get_name() != "std.low_io") {
+        return "";
+    }
     std::string handle = params.size() > 0
                              ? "(FILE*) " + name_at_param(module_index, params[0])
                              : "";
@@ -2086,6 +2131,24 @@ std::string Emitter::native_body(u32 module_index, u32 node) {
         return "fflush(stdout); fflush(stderr); abort();";
     }
 
+    return "";
+}
+
+std::string Emitter::support_function(const std::string& name) {
+    u32 support = compilation->get_support_module();
+    Module* module = compilation->get_module(support);
+    AstQuery query;
+
+    query.set_module(module);
+
+    for (u32 function : query.get_functions()) {
+        if (query.get_declaration_name(function) == name) {
+            return name_of(support,
+                           module->get_symbols()->candidate_of(function));
+        }
+    }
+
+    fail("the support package has no '" + name + "'");
     return "";
 }
 
@@ -5561,7 +5624,7 @@ u32 Emitter::symbol_entry(const std::string& written) {
 std::string Emitter::emit_arithmetic_helpers() {
     std::string out;
 
-    if (needs_power_floating || needs_floor_division_floating) {
+    if (needs_floor_division_floating) {
         out += "#include <cmath>\n\n";
     }
 
@@ -5608,10 +5671,13 @@ std::string Emitter::emit_arithmetic_helpers() {
                "}\n\n";
     }
 
+    // the support package's, in Haard, so the three paths give the same
+    // bits (record 0084)
     if (needs_power_floating) {
         out += "// and over a float, where the exponent need not be whole\n"
                "static double __power_f(double base, double exponent) {\n"
-               "    return std::pow(base, exponent);\n"
+               "    return " + support_function("__pow")
+             + "(base, exponent);\n"
                "}\n\n";
     }
 

@@ -385,7 +385,8 @@ void StatementChecker::walk(u32 node, u32 scope, u32 result) {
 // g++ writes there -- 'Illegal instruction', about a line nobody wrote.
 //
 // A body that is only 'pass' is exempt **inside 'std.low_io' only** (and the
-// runtime's 'runtime.native', below): there it
+// runtime's 'runtime.native' and the support package's intrinsics, below):
+// there it
 // is a declaration whose body the emitter writes, which is what record 0030's
 // natives are, and the module is the same half of the match the emitter makes.
 // Anywhere else a 'pass' is a body like any other -- Hadley, 2026-09-24, after
@@ -405,6 +406,15 @@ void StatementChecker::check_ends(u32 body, u32 result, u32 at,
     bool natives = module->get_name() == "std.low_io"
                 || (module->get_name() == "runtime.native"
                     && module->get_root() == compilation->get_runtime_root());
+
+    // and the support package's intrinsics, whose bodies the compiler writes
+    if (!natives && kind_of(at) == AST_FUNCTION) {
+        AstQuery query;
+
+        query.set_module(module);
+        natives = compilation->is_intrinsic(module,
+                                            query.get_declaration_name(at));
+    }
 
     if (natives && first != 0
         && kind_of(first) == AST_PASS

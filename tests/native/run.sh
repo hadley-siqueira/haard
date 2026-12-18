@@ -173,13 +173,6 @@ native_build() {
     fi
 
     if ! err=$("$hasm" "$runtime" "$build/$name.s" -o "$build/$name.bin" 2>&1); then
-        # the one native that is decided to come last (record 0084)
-        if printf '%s' "$err" | grep -q "the label '__pow' is not defined"; then
-            printf "__pow\n" >> "$build/reasons"
-            known=$((known + 1))
-            return 2
-        fi
-
         fail "$label: hasm refused what hdc wrote" "$err"
         return 1
     fi
@@ -216,9 +209,14 @@ three_ways() {
     cpp=$(ending_of "$build/$name.cpp.bin" "$directory")
     ir=$(timeout "$limit" "$build/lower" "$directory" --run 2>&1)
 
+    # three paths that agree may still all be wrong, once they share what they
+    # call (record 0084's support package): a case may say how it has to end
     if [ "$cpp" != "$ir" ]; then
         fail "$label: the C++ and the IR disagree, so there is no answer" \
              "$(diff <(printf '%s\n' "$cpp") <(printf '%s\n' "$ir"))"
+    elif [ -f "$directory/expected" ] && [ "$cpp" != "$(cat "$directory/expected")" ]; then
+        fail "$label: all three end otherwise than it expects" \
+             "$(diff "$directory/expected" <(printf '%s\n' "$cpp"))"
     elif [ "$native" != "$cpp" ]; then
         fail "$label: native ends otherwise" \
              "$(diff <(printf '%s\n' "$cpp") <(printf '%s\n' "$native"))"
