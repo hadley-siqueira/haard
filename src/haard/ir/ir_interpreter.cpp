@@ -407,6 +407,12 @@ u64 IrInterpreter::execute(Frame& frame, IrFunction& function, IrInstId id,
                    : from_f64(-as_f64(values[inst.a]));
         break;
 
+    case IR_FFLOOR:
+        made = types->get_type(inst.type)->kind == IR_F32
+                   ? from_f32(std::floor(as_f32(values[inst.a])))
+                   : from_f64(std::floor(as_f64(values[inst.a])));
+        break;
+
     case IR_EQ:
     case IR_NE:
     case IR_SLT:
@@ -751,14 +757,10 @@ u64 IrInterpreter::native(IrObjectId id, const std::vector<u64>& arguments) {
         return 0;
     }
 
-    // what a float's '**' and '//' come down to (record 0057), as the C++
-    // path's helpers call them
+    // what a float's '**' comes down to (record 0057), as the C++ path's
+    // helper calls it
     if (name == "__pow" && arguments.size() == 2) {
         return from_f64(std::pow(as_f64(arguments[0]), as_f64(arguments[1])));
-    }
-
-    if (name == "__floor" && arguments.size() == 1) {
-        return from_f64(std::floor(as_f64(arguments[0])));
     }
 
     // what is not written is the garbage pattern, as a slot's is

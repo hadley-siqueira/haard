@@ -39,6 +39,7 @@ static const IrOpcodeInfo OPCODES[] = {
     {"fmul", 0, false},
     {"fdiv", 0, false},
     {"fneg", 0, false},
+    {"ffloor", 0, false},
 
     {"eq", 0, false},
     {"ne", 0, false},

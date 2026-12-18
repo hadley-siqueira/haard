@@ -1,0 +1,60 @@
+# A float's '//' is the floor of the quotient, rounded towards minus infinity and
+# exact: down for a negative, a whole answer kept, the sign of a zero kept, a NaN, an
+# infinity and a number too large to have a fraction given back as they are, and an
+# f32's quotient taken as an f64's, so 1.0 // 0.1 is 9. The exit status adds up one
+# bit per thing that held.
+def main : i32
+    let result = 0
+    let one : f64 = 1.0
+
+    let a : f64 = -1.5
+    let b : f64 = 2.5
+
+    if a // one == -2.0 and b // one == 2.0:
+        result += 1
+
+    let seven : f64 = 7.0
+    let two : f64 = 2.0
+
+    if seven // two == 3.0 and (0.0 - seven) // two == -4.0 and seven // (0.0 - two) == -4.0:
+        result += 2
+
+    # the zero keeps its sign: one over it is an infinity of that sign
+    let small : f64 = 0.25
+    let down = small // (0.0 - one)
+    let up = (0.0 - small) // (0.0 - one)
+
+    let none : f64 = 0.0
+    let negative_zero = -none
+
+    if down == -1.0 and up == 0.0 and one / (negative_zero // one) < 0.0 and one / (none // one) > 0.0:
+        result += 4
+
+    let huge : f64 = 4503599627370497.0
+    let far : f64 = 1.0e300
+
+    if huge // one == huge and far // one == far and (0.0 - huge) // one == 0.0 - huge:
+        result += 8
+
+    let zero : f64 = 0.0
+    let nan = zero / zero
+    let infinite = one / zero
+    let floored = nan // one
+
+    if floored != floored and infinite // one == infinite and (0.0 - infinite) // one == 0.0 - infinite:
+        result += 16
+
+    let tenth : f32 = 0.1
+    let whole : f32 = 1.0
+
+    if whole // tenth == 9.0:
+        result += 32
+
+    # just below a whole number, and just above
+    let below : f64 = 2.9999999999999996
+    let above : f64 = -2.0000000000000004
+
+    if below // one == 2.0 and above // one == -3.0:
+        result += 64
+
+    return result

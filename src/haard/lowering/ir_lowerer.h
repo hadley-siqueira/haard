@@ -142,11 +142,10 @@ namespace haard {
             IrObjectId allocator();
             IrObjectId deallocator();
 
-            // '__pow' and '__floor', over f64, what a float's '**' and '//'
-            // come down to (record 0057): declared the first time one is
-            // asked for, as C's 'pow' and 'floor' on the C++ path
+            // '__pow', over f64, what a float's '**' comes down to (record
+            // 0057): declared the first time it is asked for, as C's 'pow'
+            // on the C++ path. A float's '//' is the 'ffloor' instruction
             IrObjectId power_of_floats();
-            IrObjectId floor_of_float();
 
             // the object a function's candidate became, 0 when none. Only
             // what is reachable is lowered (question 89): a function is
@@ -338,7 +337,6 @@ namespace haard {
             IrObjectId alloc_native;
             IrObjectId free_native;
             IrObjectId pow_native;
-            IrObjectId floor_native;
 
             // record 0051: the function the program starts at when 'main'
             // takes one list, 0 when it does not, and that 'main's candidate

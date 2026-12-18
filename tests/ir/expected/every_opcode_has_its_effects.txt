@@ -24,6 +24,7 @@ fsub:
 fmul:
 fdiv:
 fneg:
+ffloor:
 eq:
 ne:
 slt:

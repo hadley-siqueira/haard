@@ -4,28 +4,29 @@ func @floats(%1: f32, %2: b8) -> f64 {
   %5 = fmul f32 %4, %1
   %6 = fdiv f32 %5, %1
   %7 = fneg f32 %6
-  %8 = feq f32 %7, %1
-  %9 = fne f32 %7, %1
-  %10 = flt f32 %7, %1
-  %11 = fle f32 %7, %1
-  %12 = fgt f32 %7, %1
-  %13 = fge f32 %7, %1
-  %14 = zext b8 %2 to b32
-  %15 = sext b8 %2 to b64
-  %16 = trunc b32 %14 to b16
-  %17 = sitofp b64 %15 to f64
-  %18 = uitofp b32 %14 to f32
-  %19 = fptosi f32 %7 to b32
-  %20 = fptoui f32 %7 to b64
-  %21 = slot b64
-  %22 = ptrtoint ptr %21 to b64
-  %23 = inttoptr b64 %22 to ptr
-  %24 = flt f32 %7, %1
-  %25 = select f32 %24, %7, %1
-  %26 = fpext f32 %25 to f64
-  %27 = fptrunc f64 %26 to f32
-  %28 = fpext f32 %25 to f64
-  ret f64 %28
+  %8 = ffloor f32 %7
+  %9 = feq f32 %8, %1
+  %10 = fne f32 %8, %1
+  %11 = flt f32 %8, %1
+  %12 = fle f32 %8, %1
+  %13 = fgt f32 %8, %1
+  %14 = fge f32 %8, %1
+  %15 = zext b8 %2 to b32
+  %16 = sext b8 %2 to b64
+  %17 = trunc b32 %15 to b16
+  %18 = sitofp b64 %16 to f64
+  %19 = uitofp b32 %15 to f32
+  %20 = fptosi f32 %8 to b32
+  %21 = fptoui f32 %8 to b64
+  %22 = slot b64
+  %23 = ptrtoint ptr %22 to b64
+  %24 = inttoptr b64 %23 to ptr
+  %25 = flt f32 %8, %1
+  %26 = select f32 %25, %8, %1
+  %27 = fpext f32 %26 to f64
+  %28 = fptrunc f64 %27 to f32
+  %29 = fpext f32 %26 to f64
+  ret f64 %29
 }
 
 verifier: ok
@@ -39,28 +40,29 @@ func @floats(%1: f32, %2: b8) -> f64 {
   %5 = fmul f32 %4, %1
   %6 = fdiv f32 %5, %1
   %7 = fneg f32 %6
-  %8 = feq f32 %7, %1
-  %9 = fne f32 %7, %1
-  %10 = flt f32 %7, %1
-  %11 = fle f32 %7, %1
-  %12 = fgt f32 %7, %1
-  %13 = fge f32 %7, %1
-  %14 = zext b8 %2 to b32
-  %15 = sext b8 %2 to b64
-  %16 = trunc b32 %14 to b16
-  %17 = sitofp b64 %15 to f64
-  %18 = uitofp b32 %14 to f32
-  %19 = fptosi f32 %7 to b32
-  %20 = fptoui f32 %7 to b64
-  %21 = slot b64
-  %22 = ptrtoint ptr %21 to b64
-  %23 = inttoptr b64 %22 to ptr
-  %24 = flt f32 %7, %1
-  %25 = select f32 %24, %7, %1
-  %26 = fpext f32 %25 to f64
-  %27 = fptrunc f64 %26 to f32
-  %28 = fpext f32 %25 to f64
-  ret f64 %28
+  %8 = ffloor f32 %7
+  %9 = feq f32 %8, %1
+  %10 = fne f32 %8, %1
+  %11 = flt f32 %8, %1
+  %12 = fle f32 %8, %1
+  %13 = fgt f32 %8, %1
+  %14 = fge f32 %8, %1
+  %15 = zext b8 %2 to b32
+  %16 = sext b8 %2 to b64
+  %17 = trunc b32 %15 to b16
+  %18 = sitofp b64 %16 to f64
+  %19 = uitofp b32 %15 to f32
+  %20 = fptosi f32 %8 to b32
+  %21 = fptoui f32 %8 to b64
+  %22 = slot b64
+  %23 = ptrtoint ptr %22 to b64
+  %24 = inttoptr b64 %23 to ptr
+  %25 = flt f32 %8, %1
+  %26 = select f32 %25, %8, %1
+  %27 = fpext f32 %26 to f64
+  %28 = fptrunc f64 %27 to f32
+  %29 = fpext f32 %26 to f64
+  ret f64 %29
 }
 
 verifier: ok

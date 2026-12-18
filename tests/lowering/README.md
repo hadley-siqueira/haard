@@ -279,8 +279,8 @@ links the sabotaged object and blames the next line broken:
 | an element of the list never ended | the same |
 | the list that cannot be copied not refused | `a_list_that_owns_and_cannot_be_copied_is_refused` |
 | the same, on the C++ path | that case in `tests/emitter` |
-| an `f32` not widened for `**` and `//` | `floats_raise_and_floor_through_natives` |
-| `__floor` giving its argument | the same, `emitter/two_compound_operators_cpp_has_no_spelling_for`, `programs/four_operators_that_had_no_back_end` |
+| an `f32` not widened for `**` and `//` | `floats_raise_and_floor` |
+| `ffloor` giving its argument | the same, `emitter/two_compound_operators_cpp_has_no_spelling_for`, `programs/four_operators_that_had_no_back_end` |
 | `__pow` giving its first argument | the same case, `programs/four_operators_that_had_no_back_end` |
 | a name of another type assigned as the class | `a_value_assigned_is_built_first`, `programs/a_tuple_holds_what_owns_memory` |
 | the console's input at its end before a read meets it | `programs/a_line_is_read_from_the_keyboard` |

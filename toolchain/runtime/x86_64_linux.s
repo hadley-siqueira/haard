@@ -4,7 +4,6 @@
 #   _start                  opens the console, calls __before_main, main,
 #                           __after_main, flushes, exits
 #   __syscall               what the Haard half stands on
-#   __floor                 until the IR has its ffloor instruction
 #
 # The rest is Haard, in the .hd files next to this one: the allocator, the files and
 # the console, and the stops and their messages.
@@ -58,10 +57,3 @@ __syscall:
     ret
 
 # __alloc and __free are Haard now, in allocator.hd
-
-# ---- numbers
-
-# xmm0, rounded towards minus infinity, exactly
-__floor:
-    roundsd xmm0, xmm0, 9
-    ret

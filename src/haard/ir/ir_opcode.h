@@ -45,6 +45,10 @@ namespace haard {
         IR_FDIV,
         IR_FNEG,
 
+        // rounded towards minus infinity, exactly (record 0084): the
+        // answer is a whole float, so no machine can disagree on it
+        IR_FFLOOR,
+
         // comparisons, giving a bool
         IR_EQ,
         IR_NE,

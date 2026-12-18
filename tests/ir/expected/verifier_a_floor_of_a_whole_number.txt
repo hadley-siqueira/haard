@@ -1,0 +1,7 @@
+func @f(%1: b64) {
+>>%2 = ffloor b64 %1
+  ret
+}
+
+verifier:
+    @f, ffloor #1: works on floats, not on b64

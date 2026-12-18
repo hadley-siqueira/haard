@@ -276,6 +276,7 @@ void IrVerifier::verify_types(IrInstId id) {
         return;
 
     case IR_FNEG:
+    case IR_FFLOOR:
         if (!is_float(inst.type)) {
             report(id, "works on floats, not on " + name(inst.type));
             return;

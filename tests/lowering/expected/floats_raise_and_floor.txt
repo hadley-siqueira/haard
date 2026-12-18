@@ -37,7 +37,7 @@ func @main() -> b32 {
   %20 = fsub f64 %18, %19
   %21 = const f64 2.5
   %22 = fdiv f64 %20, %21
-  %23 = call @__floor(%22)
+  %23 = ffloor f64 %22
   store f64 %23, %17
   %24 = load f64, %17
   %25 = const f64 0
@@ -53,7 +53,7 @@ func @main() -> b32 {
   %33 = fsub f64 %31, %32
   %34 = const f64 2
   %35 = fdiv f64 %33, %34
-  %36 = call @__floor(%35)
+  %36 = ffloor f64 %35
   store f64 %36, %30
   %37 = load f64, %30
   %38 = const f64 0
@@ -73,7 +73,7 @@ func @main() -> b32 {
   %50 = fpext f32 %48 to f64
   %51 = fpext f32 %49 to f64
   %52 = fdiv f64 %50, %51
-  %53 = call @__floor(%52)
+  %53 = ffloor f64 %52
   %54 = fptrunc f64 %53 to f32
   store f32 %54, %47
   %55 = load f32, %47
@@ -109,7 +109,7 @@ func @main() -> b32 {
   %79 = load f64, %77
   %80 = const f64 2
   %81 = fdiv f64 %79, %80
-  %82 = call @__floor(%81)
+  %82 = ffloor f64 %81
   store f64 %82, %77
   %83 = load f64, %77
   %84 = const f64 3
@@ -123,7 +123,5 @@ func @main() -> b32 {
 }
 
 native @__pow(%1: f64, %2: f64) -> f64
-
-native @__floor(%1: f64) -> f64
 
 --- exit: 0

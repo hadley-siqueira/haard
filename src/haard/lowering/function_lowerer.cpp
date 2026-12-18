@@ -2860,8 +2860,8 @@ IrValueId FunctionLowerer::float_helper(AstNodeKind kind, u32 type,
     IrValueId answer =
         kind == AST_POWER
             ? build.call(owner->power_of_floats(), {left, right}, here)
-            : build.call(owner->floor_of_float(),
-                         {build.binary(IR_FDIV, wide, left, right, here)}, here);
+            : build.unary(IR_FFLOOR, wide,
+                          build.binary(IR_FDIV, wide, left, right, here), here);
 
     return narrow ? build.convert(IR_FPTRUNC, own, answer, here) : answer;
 }

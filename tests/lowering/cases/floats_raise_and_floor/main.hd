@@ -1,5 +1,6 @@
 # Record 0057: 'a ** b' and 'a // b' over a float are C's 'pow' and 'floor'
-# over an f64, whichever float the operands are, cut back afterwards. Its exit
+# over an f64, whichever float the operands are, cut back afterwards: the
+# native '__pow', and the 'ffloor' instruction after an 'fdiv' (record 0084). Its exit
 # status is the first check that failed, 0 for none; the C++ path ends 0 too.
 def main : i32
     let a : f64 = 2.0 ** 10.0

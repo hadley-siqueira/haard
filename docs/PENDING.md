@@ -41,7 +41,8 @@ and 2 of the record's order), and in `make check`. Step 3, the back end in `hdc`
 `pow` written in Haard. The runtime is moving to Haard (record 0084, *How it moves*): the
 casts, the delivery (`hdc --runtime`, `toolchain/runtime/memory.hd` with `__copy`), the
 allocator (`allocator.hd` over `__syscall`), the files (`files.hd`, both 2026-12-15) and the
-stops with their messages (`stops.hd`, 2026-12-18) are built; next are `__floor` and `__pow`.
+stops with their messages (`stops.hd`, 2026-12-18) are built, and a float's `//` is the IR's
+`ffloor` instruction (2026-12-18); `__pow` is next, and the last.
 Then the bootstrap's steps 2 and 3.
 The other choice is a round of the small bugs of section 1.
 
@@ -127,10 +128,10 @@ The other choice is a round of the small bugs of section 1.
    How a label names its root is still to be spelled.
 3. **PIE as the default on Linux, before a public version** (question 77). The first
    version loads at a fixed address, with the code already position independent.
-4. **The runtime moves to Haard after step 3** (Hadley, 2026-11-05, record 0084): `__floor`
-   and `__pow` are left, with only `_start`, the `__syscall` native and the system call
-   numbers to stay in assembly. `__copy`, the allocator, the files and the stops are Haard
-   already.
+4. **The runtime moves to Haard after step 3** (Hadley, 2026-11-05, record 0084): `__pow`
+   is left; `_start` and the `__syscall` native are all that is assembly now, with the
+   system call numbers. `__copy`, the allocator, the files and the stops are Haard, and
+   `__floor` became the `ffloor` instruction.
 
 ## 3. Waiting on a decision
 
@@ -172,10 +173,10 @@ The other choice is a round of the small bugs of section 1.
 
 ## 5. The IR (record 0077)
 
-1. **`__pow` and `__floor` become `pow` in Haard and the `ffloor` instruction**
-   (Hadley, 2026-11-04, record 0084), replacing what stayed native for now. `pow`
-   needs a module most cases' trimmed copies of `std/` lack, and goldens may change
-   in the last digit. Not built.
+1. **`__pow` becomes `pow` in Haard** (Hadley, 2026-11-04, record 0084), replacing
+   what stayed native for now. `pow` needs a module most cases' trimmed copies of
+   `std/` lack, and goldens may change in the last digit. Not built. (`__floor`
+   became the `ffloor` instruction on 2026-12-18.)
 2. **Building a variant's payload makes one copy fewer in the IR**:
    `Box.Full(Held(7))` builds the `Held` in place, the C++ path gives a
    temporary to the variant's maker and copies it in. Seen only through a

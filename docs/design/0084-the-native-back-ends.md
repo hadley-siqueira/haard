@@ -141,7 +141,8 @@ gives and what a program has to define. What the back end has to know:
 - **`__abort_with(message)`** is how an instruction that stops says why. A failed
   `check_index` has its own, `__index_failed(index, length)`, since its message writes two
   numbers; it came with step 3's part 2, with `__copy`.
-- **`__pow` is not there**, as the table above allows; `__floor` is, until `ffloor`.
+- **`__pow` is not there**, as the table above allows; `__floor` was, until `ffloor`
+  (2026-12-18).
 
 Output follows C's stdio, the C++ path being its oracle. The one difference is held on
 purpose and cannot be told from outside but in time: `stderr` is held to the end of a line,
@@ -236,6 +237,19 @@ case was added, `abort_is_a_signal`: a child with `SIGABRT` ignored and blocked 
 assembly's too, where raising no signal at all was green, since a shell reads the exit
 after it as the same 134. Twenty-six sabotages, all red but one: the exit after the
 signal, which nothing reaches. `x86_64_linux.s` is `_start`, `__syscall` and `__floor`.
+
+**What `ffloor` built** (2026-12-18). A float's `//` lowers to `fdiv` and then `ffloor`, an
+instruction of the IR on either float, where it called the native `__floor`: the
+interpreter computes it with C's `floor`, the x86-64 writer with `roundsd` (or `roundss`)
+in mode 9, towards minus infinity with the inexact exception held back, and the C++ path
+keeps its helper over `std::floor`. All three give the same bits, since the answer is
+exact. `__floor` left `x86_64_linux.s`, which is `_start` and `__syscall` now, and its
+case in the runtime's tests went with it: what it proved is in `tests/native`'s
+`floats_floor_divide`, three ways live (down for a negative, a zero's sign, a NaN, an
+infinity, a number too large for a fraction, an `f32`'s quotient taken wide, either side
+of a whole number). `tests/ir` prints it and refuses it on a whole number. Eight
+sabotages, all red; the narrow branch is not reached from Haard, which always floors an
+`f64`, and only `tests/ir` prints it.
 
 ## How step 3 goes
 

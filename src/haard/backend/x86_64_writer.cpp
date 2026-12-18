@@ -414,6 +414,19 @@ bool X8664Writer::write_instruction(IrFunction& function, IrInstId id) {
 
         return true;
 
+    // towards minus infinity, 1, with the inexact exception suppressed, 8.
+    // SSE4.1, which record 0084 accepts
+    case IR_FFLOOR: {
+        bool narrow = width_of(inst.type) == 32;
+
+        to_xmm(0, inst.a, inst.type);
+        line(narrow ? "roundss xmm0, xmm0, 9" : "roundsd xmm0, xmm0, 9");
+        from_xmm(0, inst.type);
+        store_result(inst);
+
+        return true;
+    }
+
     case IR_FEQ:
     case IR_FNE:
     case IR_FLT:

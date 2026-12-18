@@ -213,6 +213,7 @@ static void floats_and_conversions(Fixture& f) {
     s = f.build.binary(IR_FMUL, f.f32, s, x, f.at());
     s = f.build.binary(IR_FDIV, f.f32, s, x, f.at());
     s = f.build.unary(IR_FNEG, f.f32, s, f.at());
+    s = f.build.unary(IR_FFLOOR, f.f32, s, f.at());
 
     IrOpcode compare[] = {IR_FEQ, IR_FNE, IR_FLT, IR_FLE, IR_FGT, IR_FGE};
 
@@ -613,6 +614,12 @@ static void verifier_a_float_operation_on_whole_numbers(Fixture& f) {
     IrValueId two = f.number(f.b32, 2);
 
     f.build.binary(IR_FADD, f.b32, one, two, f.at());
+    f.build.ret(f.at());
+}
+
+static void verifier_a_floor_of_a_whole_number(Fixture& f) {
+    f.function("f", {f.b64}, NOTHING, IR_FORM_STRUCTURED);
+    f.build.unary(IR_FFLOOR, f.b64, f.build.parameter(0), f.at());
     f.build.ret(f.at());
 }
 
@@ -1504,6 +1511,7 @@ static const Case CASES[] = {
     {"verifier_check_index_of_two_widths", verifier_check_index_of_two_widths},
     {"verifier_a_float_operation_on_whole_numbers",
      verifier_a_float_operation_on_whole_numbers},
+    {"verifier_a_floor_of_a_whole_number", verifier_a_floor_of_a_whole_number},
     {"verifier_an_ordered_comparison_of_floats",
      verifier_an_ordered_comparison_of_floats},
     {"verifier_a_widening_that_narrows", verifier_a_widening_that_narrows},

@@ -249,6 +249,7 @@ void IrPrinter::print_inst(std::ostream& out, IrFunction& function,
     case IR_NEG:
     case IR_NOT:
     case IR_FNEG:
+    case IR_FFLOOR:
         line += name + " " + type(inst.type) + " " + value(inst.a);
         break;
 

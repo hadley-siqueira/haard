@@ -13,7 +13,6 @@ IrLowerer::IrLowerer() {
     alloc_native.index = 0;
     free_native.index = 0;
     pow_native.index = 0;
-    floor_native.index = 0;
     entry_of_list.index = 0;
     entry_taking = 0;
     next_body = 0;
@@ -164,17 +163,6 @@ IrObjectId IrLowerer::power_of_floats() {
     }
 
     return pow_native;
-}
-
-IrObjectId IrLowerer::floor_of_float() {
-    if (floor_native.index == 0) {
-        IrTypeId real = program->get_types()->scalar(IR_F64);
-
-        floor_native =
-            program->add_native("__floor", program->signature({real}, real));
-    }
-
-    return floor_native;
 }
 
 IrObjectId IrLowerer::function_of(u32 module, u32 candidate) {
