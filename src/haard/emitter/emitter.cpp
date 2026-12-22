@@ -3241,6 +3241,22 @@ void Emitter::emit_expression(u32 module, u32 node) {
             written += text[i];
         }
 
+        // A decimal C++ cannot fit in an int is a long, never an unsigned int
+        // -- a hexadecimal one may be -- so a u32 beside it was worked out in
+        // 64 bits and did not wrap: 'x + 3000000000' was 5000000000. The
+        // suffix gives it the type it has in Haard, and one past the largest
+        // i64 needs it to be a C++ number at all
+        if (kind_of(module, node) == AST_INTEGER_LITERAL && text[0] != '0') {
+            u32 type = builtin_of(module, node);
+
+            if (type == BUILTIN_U32 && std::stoull(written) > 0x7fffffff) {
+                written += "u";
+            } else if ((type == BUILTIN_U64 || type == BUILTIN_USIZE)
+                       && std::stoull(written) > 0x7fffffffffffffff) {
+                written += "ull";
+            }
+        }
+
         out << written;
         return;
     }

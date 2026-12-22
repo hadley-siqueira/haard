@@ -101,3 +101,17 @@ unchecked, a negative index let through, a float not checked, the IR's check
 dropped, each of the two refusals off, `builtin_of` not reading through a
 reference, and `String`'s check off in its case's copy. **Three of them (`+=`, `<<`, `>>`) only the sanitizer saw**, which is
 why that check stays in the suite.
+
+## A number C++ gives another type, 2026-12-22
+
+A decimal that does not fit in an `int` is a `long` to C++, never an
+`unsigned int`, so a `u32` beside one was worked out in 64 bits and did not
+wrap: with `x : u32 = 2000000000`, `(x + 3000000000) / 2` was 2500000000 on the
+C++ path and 352516352 on the other two, and written in hexadecimal it was right
+on all three. The same product in `std.hash`'s `hash_of(i32)` overflowed the
+`long`, which is undefined; the sanitizer found it there, under the bootstrap's
+string table. A `u64` past the largest `i64` had the same trouble one width up.
+
+Such a literal is written with the suffix of the type it has, `u` or `ull`, and
+every other one as it was. Case
+`tests/native/cases/a_literal_past_i32_is_its_type`, on all three paths.

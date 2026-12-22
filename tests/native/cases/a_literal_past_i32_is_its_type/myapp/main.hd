@@ -1,0 +1,29 @@
+# A number a C++ int cannot hold, beside a u32 or a u64, on all three paths: the
+# arithmetic is in the width of the type and wraps there, whichever side the
+# number is on and however it is written.
+def main : i32
+    let x : u32 = 2000000000
+    let y : u64 = 1
+    let z : i64 = 1
+    let total = 0
+
+    if x + 3000000000 == 705032704:
+        total += 1
+
+    if (3000000000 + x) / 2 == 352516352:
+        total += 2
+
+    if (x + 3_000_000_000) / 2 == (x + 0xB2D05E00) / 2:
+        total += 4
+
+    if x * 2246822519 / 2 == 1180165632:
+        total += 8
+
+    if y + 18446744073709551615 == 0:
+        total += 16
+
+    # and an i64 is as wide as it was
+    if z + 3000000000 == 3000000001:
+        total += 32
+
+    return total
