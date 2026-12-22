@@ -3,7 +3,8 @@
 Status: **decided**, 2026-11-04, with the spelling of a label's root still open
 (below). Hadley answered questions 71-77 of `notes/ir-questions.md`, then ten more
 questions one at a time; the table is his. **Steps 1 and 2 of the order below are built, in
-`toolchain/`, 2026-11-05, and step 3 is built, 2026-12-08, `__pow` last, 2026-12-18.** The reasoning behind the first seven is in
+`toolchain/`, 2026-11-05, step 3 is built, 2026-12-08, `__pow` last, 2026-12-18, and step 4, the bootstrap's steps 2
+and 3, 2026-12-21.** The reasoning behind the first seven is in
 `notes/ir-questions-explained.md`.
 
 | | |
@@ -50,7 +51,8 @@ is in Haard, the tool can become a library inside it, with no process and no tex
 3. The native one assembles itself, and the result has to be identical byte for byte.
 4. When `hdc` is in Haard, the tool can move inside it.
 
-Steps 2 to 4 are not proven; they wait on the back end. The C++ path is what lets the
+Steps 2 and 3 are built (2026-12-21, *What the bootstrap's steps 2 and 3 built*, below);
+step 4 waits on `hdc` in Haard. The C++ path is what lets the
 whole chain be rebuilt from nothing, with no binary kept in the repository, so **it
 stays**, as the bootstrap and as an oracle.
 
@@ -382,6 +384,32 @@ lowest) and went red. **The fourth cannot be red**: an f32 taken out of `xmm0` w
 rather than `movd` leaves the upper half of a double in its slot's high bytes, but
 nothing reads them: a store writes four bytes, and `to_xmm` reads four.
 
+## What the bootstrap's steps 2 and 3 built
+
+Nothing in the compiler, 2026-12-21. Once step 3 ran every program natively, `hasm` was
+one more: `hdc --pkg haard.pkg --runtime toolchain/runtime --emit-asm hasm.hd` writes it as
+56 thousand lines of text (1.6 MB), the `hasm` of the C++ path assembles that with the
+runtime into a native `hasm`, and the native one assembles the same text into the same
+bytes, so the third time is the second. The native one also passes `hasm`'s own suite,
+every form and case judged by `as` and `ld`, so it is not only able to make itself.
+
+`toolchain/hasm/tests/bootstrap.sh` runs the chain in `make check` (about 12 seconds, most
+of it the suite). `tests/run.sh` judges `build/hasm` unless `HASM` names another. The
+shell makes the native one executable, since Haard cannot yet.
+
+Assembling the 1.6 MB, the native one takes 1.04 s and 3 MB, the C++ path's at `-O2` 0.15 s
+and 6 MB: the back end has no register allocation, as decided, and the first goal is a
+correct result.
+
+**What it does not see.** Of six sabotages of `x86_64_writer.cpp`, three came back red
+here (a signed comparison made unsigned, twice, and `<=` made `<` on unsigned numbers):
+two made the native one fail on its own text, one made it pass its own text and fail the
+suite, which is why the suite is part of the check. Three stayed green, `sar` written as
+`shr`, `cqo` written as `xor edx, edx` and a byte widened with `movzx` for `movsx`:
+`hasm` never shifts, divides or widens a negative number. All six are red in
+`tests/native`, so this check sits beside that suite and does not replace it.
+Script: `~/.local/share/haard-sabotage/hasm_bootstrap.py`.
+
 ## The order
 
 1. **Built.** The assembler in Haard for x86-64, refusing what it does not know, with `as`
@@ -389,6 +417,6 @@ nothing reads them: a store writes four bytes, and `to_xmm` reads four.
 2. **Built.** The natives and `_start`, with a small program running with no C.
 3. **Built** (`__pow` last, 2026-12-18). The back end in `hdc`, running `tests/emitter` natively as a
    third path beside C++ and the IR, which are its oracle.
-4. The bootstrap's steps 2 and 3.
+4. **Built** (2026-12-21). The bootstrap's steps 2 and 3: `hasm` made by `hasm`.
 5. ARM64, then the processor, through the same tool.
 6. Debug information, then PIE as the default before a public version.

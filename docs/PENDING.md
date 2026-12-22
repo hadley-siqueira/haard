@@ -35,7 +35,7 @@ against `**`* (record 0057 amended), and *a class value given to a `T&` of
 its base is copied on the C++ path* (fixed in `Emitter::emit_conversion`,
 case `a_derived_class_is_its_base_by_reference`).
 
-## Where we stopped (2026-12-18)
+## Where we stopped (2026-12-21)
 
 The assembler and the runtime of record 0084 are built, in `toolchain/`, x86-64 only (steps 1
 and 2 of the record's order), and in `make check`. Step 3, the back end in `hdc`, is built
@@ -49,7 +49,10 @@ float's `//` is the IR's `ffloor` instruction and its `**` the support package's
 fdlibm's in Haard, built into `hdc` and the same on all three paths (all 2026-12-18).
 The file system the bootstrap lacked is built (record 0085, 2026-12-18): five natives,
 `std.file` asks the disk, `std.path` works on a path as text, on all three paths.
-Next, the bootstrap's steps 2 and 3: `bootstrap/`'s module finder over `std.path`.
+Record 0084's bootstrap, steps 2 and 3, is built (2026-12-21): `hdc --emit-asm` compiles
+`hasm`, which assembles itself natively into the same bytes and passes its own suite
+(`toolchain/hasm/tests/bootstrap.sh`, in `make check`). Next, `bootstrap/` (`hdc` in Haard)
+goes on past the parser: its module loop and finder over `std.path` and `std.file`.
 The other choice is a round of the small bugs of section 1.
 
 ## 1. Bugs and gaps: the front end and the C++ path
@@ -129,8 +132,10 @@ The other choice is a round of the small bugs of section 1.
 2. **The native back ends** (record 0084, questions 71-77 and ten more): `hdc` writes
    text, `hasm` makes a static ELF, x86-64 Linux first, direct system calls, no C. The
    first goal is a correct result, not speed. **Steps 1 and 2 of 6 are built** (`toolchain/`,
-   2026-11-05), and step 3 (2026-12-08, `__pow` last on 2026-12-18). Left: the
-   bootstrap's steps, ARM64 and the processor, debug information.
+   2026-11-05), step 3 (2026-12-08, `__pow` last on 2026-12-18) and the bootstrap's
+   steps 2 and 3 (2026-12-21). Left: the
+   bootstrap's step 4 (the tool inside `hdc` in Haard), ARM64 and the processor, debug
+   information.
    How a label names its root is still to be spelled.
 3. **PIE as the default on Linux, before a public version** (question 77). The first
    version loads at a fixed address, with the code already position independent.

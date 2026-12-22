@@ -228,6 +228,7 @@ add_custom_target(check
     COMMAND ${CMAKE_SOURCE_DIR}/toolchain/hasm/tests/run.sh
     COMMAND ${CMAKE_SOURCE_DIR}/toolchain/runtime/tests/run.sh
     COMMAND ${CMAKE_SOURCE_DIR}/tests/native/run.sh
+    COMMAND ${CMAKE_SOURCE_DIR}/toolchain/hasm/tests/bootstrap.sh
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
     COMMENT "Running the tests"
     VERBATIM

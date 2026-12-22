@@ -20,7 +20,7 @@ set -u
 cd "$(dirname "$0")/.."
 
 tests=$(pwd)/tests
-hasm=$(pwd)/build/hasm
+hasm=${HASM:-$(pwd)/build/hasm}
 scratch=${TMPDIR:-/tmp}/haard-hasm-tests
 
 rm -rf "$scratch"

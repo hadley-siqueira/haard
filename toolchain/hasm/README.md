@@ -78,7 +78,11 @@ and nothing else.
 | `tests/cases/runs` | it runs with no C, with this output and exit code |
 | `tests/cases/symbols` | what `readelf` reads of names, addresses and sizes |
 | `tests/cases/headers` | what `readelf` reads of the segments and their permissions |
+| `tests/bootstrap.sh` | `hasm` made by `hasm` (record 0084's bootstrap, steps 2 and 3): `hdc --emit-asm` writes it as text, this one assembles it into a native `hasm`, that one assembles the same text into the same bytes, and passes `run.sh` |
 
 Comparing with `as` takes two adjustments, both in `run.sh`: the file gets
 `.intel_syntax noprefix` and `.globl _start`, and each branch to a label gets `{disp32}`.
 `tests/layout.ld` puts things where `hasm` does.
+
+`run.sh` judges `build/hasm` unless `HASM` names another one, which is how
+`bootstrap.sh` gives it the native one.
