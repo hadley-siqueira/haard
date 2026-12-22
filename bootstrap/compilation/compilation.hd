@@ -2,8 +2,8 @@
 # module it reaches.
 #
 # The twin of src/haard/compilation/, as far as the phases written in Haard
-# go: scan, parse, follow the imports, collect the symbols. The sugar, which
-# goes before the symbols, the types and the checks take their places in 'build' as they are written, and so does the
+# go: scan, parse, follow the imports, take the sugar apart, collect the symbols.
+# The types and the checks take their places in 'build' as they are written, and so does the
 # support package (docs/PENDING.md, 2.4).
 import hdc.module.module
 import hdc.scanner.scanner
@@ -12,6 +12,7 @@ import hdc.ast_query.ast_query
 import hdc.module_finder.module_finder
 import hdc.manifest.package_loader
 import hdc.string_table.string_table
+import hdc.sugar.sugar_lowerer
 import hdc.symbol_table.symbol_collector
 
 class Compilation:
@@ -117,6 +118,7 @@ class Compilation:
 
             if not parsing_only and modules[i]->parsed:
                 resolve_imports(i)
+                lower_sugar(i)
                 collect_symbols(i)
 
             i += 1
@@ -273,6 +275,15 @@ class Compilation:
                 modules[index]->add_dependency(target, INVALID_STRING)
 
             i += 1
+
+    # before the symbols, because what it writes declares names like any other
+    def lower_sugar : void
+        @index : i32
+
+        let sugar : SugarLowerer
+
+        sugar.set_module(modules[index])
+        sugar.lower()
 
     def collect_symbols : void
         @index : i32

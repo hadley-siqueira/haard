@@ -82,7 +82,9 @@ not written yet). That found one more bug in `hdc`, fixed: `for x in f()`
 walked a value that had already ended (record 0040, amended). The same day it
 got the **string table and the symbol table**, judged by `tests/string_table`
 and `tests/symbol_table`, and found another, fixed: a decimal past an `int`
-made a `u32` sum 64 bits wide on the C++ path (record 0083, amended). See
+made a `u32` sum 64 bits wide on the C++ path (record 0083, amended). Then the
+**sugar** (`SugarLowerer`), judged by `tests/sugar` and by the C++ pass itself
+on every `.hd` of the repository, with nothing found in `hdc`. See
 `bootstrap/README.md`.
 
 **A tuple is a struct the compiler writes**, since 2026-10-07 -- record 0067,

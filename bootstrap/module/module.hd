@@ -48,6 +48,14 @@ class Module:
     synthetic_text : Array<String>
     first_synthetic : i32
 
+    # What the sugar pass knows and the tree does not say (record 0067), by
+    # token: the names it wrote that bind a reference; the names a tuple
+    # 'case' captures, with the flag its match raises; and how many names the
+    # pattern of a 'for' takes apart
+    by_reference : Hash<i32, bool>
+    pattern_names : Hash<i32, i32>
+    pattern_lengths : Hash<i32, i32>
+
     # The logger quotes the source, so it is pointed at it here. A Module is
     # never copied -- it is built where it is used and passed by pointer --
     # which is what keeps that address good
@@ -105,6 +113,42 @@ class Module:
         synthetic_text.add(text)
 
         return first_synthetic + synthetic_text.length() - 1
+
+    def is_synthetic : bool
+        @index : i32
+
+        return index >= first_synthetic
+
+    def bind_by_reference : void
+        @name : i32
+
+        by_reference.add(name, true)
+
+    def binds_by_reference : bool
+        @name : i32
+
+        return by_reference.has(name)
+
+    def mark_pattern_name : void
+        @name : i32
+        @flag : i32
+
+        pattern_names.add(name, flag)
+
+    def set_pattern_length : void
+        @for_token : i32
+        @length : i32
+
+        pattern_lengths.add(for_token, length)
+
+    # 0 for a 'for' that takes nothing apart
+    def get_pattern_length : i32
+        @for_token : i32
+
+        if not pattern_lengths.has(for_token):
+            return 0
+
+        return pattern_lengths[for_token]
 
     def add_dependency : void
         @index : i32

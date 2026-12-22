@@ -1,0 +1,97 @@
+# hdc.tools.lower_sugar -- files with their sugar taken apart and no phase
+# after that.
+#
+# The twin of ../tests/lower_sugar.cpp, and its output is the same byte for
+# byte: the diagnostics, the tree written back, and a node per line with where
+# its token points and what the pass marked about it.
+import hdc.token.token
+import hdc.ast.ast_node
+import hdc.module.module
+import hdc.scanner.scanner
+import hdc.parser.parser
+import hdc.pretty_printer.pretty_printer
+import hdc.sugar.sugar_lowerer
+
+def main : i32
+    @args : String[]
+
+    let i = 1
+
+    while i < args.length():
+        println("=== ${args[i]}")
+        lower(args[i])
+        i += 1
+
+    return 0
+
+def lower : void
+    @path : String
+
+    let module : Module
+    let scanner : Scanner
+    let parser : Parser
+    let sugar : SugarLowerer
+    let printer : PrettyPrinter
+    let source : String
+
+    scanner.set_module(&module)
+    parser.set_module(&module)
+    scanner.get_tokens(path.text())
+
+    if not module.logger.has_errors():
+        parser.parse()
+
+    if module.logger.has_errors():
+        module.logger.print_all()
+        return
+
+    sugar.set_module(&module)
+    sugar.lower()
+
+    module.logger.print_all()
+    printer.set_module(&module)
+    printer.print_tree(source)
+    print(source)
+    dump(&module, module.ast.root, 0)
+
+def dump : void
+    @module : Module*
+    @node : i32
+    @depth : i32
+
+    while node != 0:
+        let current = module->ast.node(node)
+        let token = current.token
+        let line : String
+        let i = 0
+
+        while i < depth:
+            line.append(' ')
+            i += 1
+
+        line.append("${tag_of(&current.kind)} '${module->token_value(token)}' ${tag_of(&module->token(token).kind)} ${module->token(token).offset}")
+
+        if module->binds_by_reference(token):
+            line.append(" reference")
+
+        if module->pattern_names.has(token):
+            line.append(" flag ${module->token_value(module->pattern_names[token])}")
+
+        if module->get_pattern_length(token) != 0:
+            line.append(" takes ${module->get_pattern_length(token)}")
+
+        println(line)
+        dump(module, current.children, depth + 1)
+        node = current.sibling
+
+# An enum has no cast to a number, so its tag, a byte, is read where it is kept. The
+# two enums are written in the C++ one's order, which is what this compares
+def tag_of : i32
+    @kind : AstNodeKind*
+
+    return *(kind as u8*) as i32
+
+def tag_of : i32
+    @kind : TokenKind*
+
+    return *(kind as u8*) as i32

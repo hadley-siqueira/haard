@@ -1,0 +1,45 @@
+enum Shape:
+    Dot
+    Circle : f64
+def both : i32
+    @__p0 : (i32&, i32)&
+    let a : i32& = __p0[0]
+    let b : i32& = __p0[1]
+    return a + b
+def main : i32
+    let n = 1
+    let __ts2 : String
+    __ts2.append("n is ")
+    __ts2.append(n)
+    let __d1 = (__ts2, 2)
+    let line = __d1[0]
+    let m = __d1[1]
+    let __ts3 : String
+    __ts3.append("a \"")
+    __ts3.append(m)
+    __ts3.append("\" b")
+    let quoted = __ts3
+    let t = (Shape.Circle(1.0), Shape.Circle(2.0))
+    let __ts5 : String
+    __ts5.append("m is ")
+    __ts5.append(m)
+    let __d4 = (m, __ts5)
+    n = __d4[0]
+    line = __d4[1]
+    
+        let __m6 = false
+        if not __m6:
+            switch t[0]:
+                case Circle(r):
+                    switch t[1]:
+                        case Circle(s):
+                            __m6 = true
+                            
+                                n = 3
+                        default:
+                            pass
+                default:
+                    pass
+        if not __m6:
+            pass
+    return n

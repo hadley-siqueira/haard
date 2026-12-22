@@ -1,0 +1,14 @@
+# Cases that share a block are one test or another, so which of them matched
+# -- and so what a name would be -- is not known. Refused, record 0067.
+
+def main : i32
+    let t = (1, 2)
+
+    switch t:
+        case (0, n):
+        case (1, 0):
+            pass
+        default:
+            pass
+
+    return 0

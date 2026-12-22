@@ -143,6 +143,15 @@ the shape. The meaning is pinned by
 `tests/programs/cases/template_strings_are_built_when_they_run`, which logs
 when each `${}` runs and reads no C++, so it stays true under any lowering.
 
+## What a pattern leaves behind
+
+`what_was_taken_apart_is_walked_again` and
+`cases_that_share_a_block_capture_nothing` came from the sabotages of the pass
+written in Haard (`bootstrap/`), each a form no case wrote: a template string
+inside a tuple that is taken apart, two variants in one tuple `case`, a pattern
+typed `(i32&, i32)&`, an escaped quote in a chunk, and the refusal of grouped
+cases that capture.
+
 ## The sabotages of record 0061
 
 | sabotage | fails here | and in `tests/programs` |

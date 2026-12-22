@@ -1,0 +1,1220 @@
+# hdc.sugar.sugar_lowerer -- a tree with sugar in it, rewritten into one
+# without.
+#
+# The twin of src/haard/sugar/sugar_lowerer.cpp, function by function and in
+# the same order. The comments that explain WHY a rewrite is shaped the way it
+# is live in the C++ one, and in records 0032, 0061 and 0067.
+#
+# A node is rewritten in place and never replaced in its parent, so it keeps
+# its index and its sibling link and nothing else in the tree moves. And a
+# node is made BEFORE the one it goes into is looked up: 'ast.node' gives a
+# reference into an Array that making one may move.
+import hdc.token.token
+import hdc.ast.ast_node
+import hdc.ast.ast_builder
+import hdc.module.module
+
+# What the pattern of one tuple 'case' holds: what is compared, the names that
+# capture and the variants, each of the last two with where it is in the tuple
+class PatternParts:
+    captures : Array<i32>
+    captured_at : Array<Array<i32>>
+    variants : Array<i32>
+    variant_at : Array<Array<i32>>
+
+class SugarLowerer:
+    module : Module*
+    builder : AstBuilder
+
+    # per module, so two functions never argue about a name
+    counter : i32
+
+    def init : void
+        module = null
+        counter = 0
+
+    def set_module : void
+        @where : Module*
+
+        module = where
+        builder.set_ast(&where->ast)
+        counter = 0
+
+    # no block and no statement yet, so what module level would build before
+    # its statement is refused when it is reached
+    def lower : void
+        walk(module->ast.root, 0, 0)
+
+    # Record 0061. What is taken apart is built before the statement it is
+    # written in, which is the same program only where the statement evaluates
+    # it once and first. The four places that do not are rewritten first: the
+    # right of 'and' and 'or', a loop's condition, its step, an 'elif''s
+    # condition -- and only when what they hold would be hoisted
+    def walk : void
+        @node : i32
+        @block : i32
+        @statement : i32
+
+        if node == 0:
+            return
+
+        switch kind_of(node):
+            case Block:
+                walk_block(node)
+                return
+
+            case While:
+                if hoists(first_child(node)):
+                    condition_into_the_body(node)
+
+            case For:
+                take_the_step_apart(node, block, statement)
+
+            case ForEach:
+                lower_pattern_loop(node)
+
+            case Function:
+            case Closure:
+                lower_parameter_patterns(node)
+
+            case If:
+                elif_into_an_else(node)
+
+            # the left runs whatever happens, and the right may not
+            case LogicalAnd:
+            case LogicalOr:
+                if block != 0 and hoists(sibling_of(first_child(node))):
+                    short_circuit_into_a_branch(node, block, statement)
+                    return
+
+            # one bound to a name is already where the emitter wants it, so
+            # only its elements are walked
+            case BindingExpression:
+                if is_literal(first_child(node)):
+                    walk_children(first_child(node), block, statement)
+                    return
+
+            default:
+                pass
+
+        # what is inside first, so a template string written in another is a
+        # local by the time the outer one appends it
+        walk_children(node, block, statement)
+
+        switch kind_of(node):
+            # An empty literal stays: there is no fixed array to declare, and
+            # where it stands is what says what it is empty of
+            case List:
+            case Array:
+                if first_child(node) == 0:
+                    return
+
+                if block == 0:
+                    refuse(node, "an array literal")
+                else:
+                    hoist_literal(node, block, statement)
+
+            # 'T[3]' is a fixed array and stays one (record 0021)
+            case ArrayType:
+                if sibling_of(first_child(node)) == 0:
+                    lower_into_generic(node, "Array")
+
+            case ListType:
+                lower_into_generic(node, "List")
+
+            case HashType:
+                lower_into_generic(node, "Hash")
+
+            case TemplateString:
+                if block == 0:
+                    refuse(node, "a template string")
+                else:
+                    lower_template_string(node, block, statement)
+
+            default:
+                pass
+
+    # Each child is both the statement and the thing being walked. One taken
+    # out of the block still points at what follows it, so the loop goes on
+    def walk_block : void
+        @node : i32
+
+        let child = first_child(node)
+
+        while child != 0:
+            if is_destructuring(child):
+                destructure(child, node)
+            elif is_tuple_assignment(child):
+                assign_apart(child, node)
+            else:
+                if is_tuple_switch(child):
+                    lower_tuple_switch(child)
+
+                walk(child, node, child)
+
+            child = sibling_of(child)
+
+    def walk_children : void
+        @node : i32
+        @block : i32
+        @statement : i32
+
+        let child = first_child(node)
+
+        while child != 0:
+            let next = sibling_of(child)
+
+            walk(child, block, statement)
+            child = next
+
+    # Whether anything under this node would be built before its statement. Not
+    # through a block, which is a closure's body and has statements of its own
+    def hoists : bool
+        @node : i32
+
+        if node == 0 or kind_of(node) == AstNodeKind.Block:
+            return false
+
+        if kind_of(node) == AstNodeKind.TemplateString:
+            return true
+
+        let child = first_child(node)
+
+        if is_literal(node) and child != 0:
+            return true
+
+        while child != 0:
+            if hoists(child):
+                return true
+
+            child = sibling_of(child)
+
+        return false
+
+    def is_literal : bool
+        @node : i32
+
+        return kind_of(node) == AstNodeKind.List or kind_of(node) == AstNodeKind.Array
+
+    # 'a and b' is 'let __sc0 : bool = a' and 'if __sc0: __sc0 = b', and an
+    # 'or' the same with 'if not __sc0'
+    def short_circuit_into_a_branch : void
+        @node : i32
+        @block : i32
+        @statement : i32
+
+        let like = token_of(node)
+        let left = first_child(node)
+        let right = sibling_of(left)
+        let name = fresh("__sc", like)
+
+        set_sibling(left, 0)
+
+        let declaration = make_flag(name, left, like)
+        let test = builder.make_identifier(name)
+
+        if kind_of(node) == AstNodeKind.LogicalOr:
+            test = make_not(test, like)
+
+        let body = builder.make_block()
+
+        builder.add_child(body, 0, make_assignment(name, right, like))
+
+        let branch = make_branch(test, body, like)
+        let written : Array<i32>
+
+        # the operator becomes the answer, in place
+        rewrite(node, AstNodeKind.Identifier, name)
+        written.add(declaration)
+        written.add(branch)
+        insert_before(block, statement, written)
+
+        walk(declaration, block, declaration)
+        walk(branch, block, branch)
+
+    # 'while c:' is 'while true:' with 'if not c: break' at its top
+    def condition_into_the_body : void
+        @node : i32
+
+        let condition = first_child(node)
+        let body = sibling_of(condition)
+        let like = token_of(node)
+        let always = make_true(like)
+        let first : Array<i32>
+
+        set_sibling(condition, 0)
+        set_sibling(always, body)
+        set_children(node, always)
+        first.add(make_exit_unless(condition, like))
+        prepend(body, first)
+
+    # The condition moves to the top of the body. A step that builds something
+    # moves there too, in front of it and behind a flag the step now sets,
+    # since at the end of the body a 'continue' would skip it
+    def take_the_step_apart : void
+        @node : i32
+        @block : i32
+        @statement : i32
+
+        let head = first_child(node)
+        let condition = next_of(head)
+        let step = next_of(condition)
+        let body = next_of(step)
+
+        if body == 0:
+            return
+
+        let tested = first_child(condition)
+        let moves_step = hoists(step)
+
+        if not moves_step and not hoists(tested):
+            return
+
+        let like = token_of(node)
+        let first : Array<i32>
+
+        if moves_step:
+            let name = fresh("__step", like)
+            let steps = builder.make_block()
+
+            move_children(step, steps)
+            builder.add_child(step, 0, make_assignment(name, make_true(like), like))
+            first.add(make_branch(builder.make_identifier(name), steps, like))
+
+            # declared where the 'for' is, so it starts false every time the
+            # loop is reached
+            let flag : Array<i32>
+
+            flag.add(make_flag(name, make_false(like), like))
+            insert_before(block, statement, flag)
+
+        if tested != 0:
+            set_children(condition, 0)
+            first.add(make_exit_unless(tested, like))
+
+        prepend(body, first)
+
+    # The first 'elif' that builds something becomes the 'else' holding an
+    # 'if' it always meant, and those after it move with it
+    def elif_into_an_else : void
+        @node : i32
+
+        let branch = sibling_of(first_child(node))
+
+        while branch != 0 and not (kind_of(branch) == AstNodeKind.Elif and hoists(first_child(branch))):
+            branch = sibling_of(branch)
+
+        if branch == 0:
+            return
+
+        let inner = builder.make_if(token_of(branch))
+        let holder = builder.make_block()
+
+        set_children(inner, first_child(branch))
+        set_sibling(sibling_of(first_child(branch)), sibling_of(branch))
+        builder.add_child(holder, 0, inner)
+
+        rewrite(branch, AstNodeKind.Else, token_of(branch))
+        set_sibling(branch, 0)
+        builder.add_child(branch, 0, holder)
+
+    # a local String and an 'append' per piece, and the node is a use of it
+    def lower_template_string : void
+        @node : i32
+        @block : i32
+        @statement : i32
+
+        let quote = token_of(node)
+        let name = fresh("__ts", quote)
+        let written : Array<i32>
+
+        written.add(make_declaration(name, quote))
+
+        let piece = first_child(node)
+
+        while piece != 0:
+            let call = make_append(name, piece)
+
+            if call != 0:
+                written.add(call)
+
+            piece = sibling_of(piece)
+
+        rewrite(node, AstNodeKind.Identifier, name)
+        insert_before(block, statement, written)
+
+    # 'T[]', '[T]' and '{K: V}' are written form for a class (records 0016 and
+    # 0022): what the brackets held becomes its type arguments
+    def lower_into_generic : void
+        @node : i32
+        @name : char*
+
+        let like = token_of(first_child(node))
+
+        if like == 0:
+            like = token_of(node)
+
+        let written = word(TokenKind.Identifier, name, like)
+        let arguments = builder.make_generic_arguments(word(TokenKind.LessThan, "<", like))
+
+        move_children(node, arguments)
+
+        let identifier = builder.make_identifier(written)
+
+        rewrite(node, AstNodeKind.NamedType, written)
+        builder.add_child(node, builder.add_child(node, 0, identifier), arguments)
+
+    # 'let __arN = [1, 2, 3]' before the statement, and the literal a use of it
+    def hoist_literal : void
+        @node : i32
+        @block : i32
+        @statement : i32
+
+        let like = token_of(node)
+        let name = fresh("__ar", like)
+        let written : Array<i32>
+
+        written.add(declaration_of(name, 0, builder.clone(node), false, like))
+        rewrite(node, AstNodeKind.Identifier, name)
+        insert_before(block, statement, written)
+
+    # 'let __tsN : String'
+    def make_declaration : i32
+        @name : i32
+        @like : i32
+
+        let written = word(TokenKind.Identifier, "String", like)
+        let type = builder.make_named_type(builder.make_identifier(written), 0)
+
+        return declaration_of(name, type, 0, false, like)
+
+    # '__tsN.append(<what this piece holds>)', or 0 for a '${}' whose
+    # expression did not parse
+    def make_append : i32
+        @name : i32
+        @piece : i32
+
+        let argument = argument_of(piece)
+
+        if argument == 0:
+            return 0
+
+        let like = token_of(piece)
+        let append = builder.make_identifier(word(TokenKind.Identifier, "append", like))
+        let held = builder.make_identifier(name)
+        let callee = builder.make_binary_operator(AstNodeKind.Dot, word(TokenKind.Dot, ".", like), held, append)
+        let open = word(TokenKind.LeftParenthesis, "(", like)
+        let arguments = builder.make_arguments(open)
+
+        builder.add_child(arguments, 0, argument)
+
+        return builder.make_call(open, callee, arguments)
+
+    # a chunk's token has no quotes, so the literal gets one of its own
+    def argument_of : i32
+        @piece : i32
+
+        if kind_of(piece) == AstNodeKind.TemplateStringChunk:
+            let text = quoted(module->token_value(token_of(piece)))
+            let made = module->add_synthetic_token(TokenKind.StringLiteral, text, token_of(piece))
+
+            return builder.make_literal(AstNodeKind.StringLiteral, made)
+
+        let expression = first_child(piece)
+
+        if expression != 0:
+            set_sibling(expression, 0)
+
+        return expression
+
+    def is_destructuring : bool
+        @statement : i32
+
+        if kind_of(statement) != AstNodeKind.LetDeclaration and kind_of(statement) != AstNodeKind.ConstDeclaration:
+            return false
+
+        let name = part_of(first_child(statement), AstNodeKind.BindingName)
+
+        return name != 0 and kind_of(first_child(name)) == AstNodeKind.Tuple
+
+    # A parameter that is a pattern becomes a name, and the body starts with a
+    # 'let' per name of the pattern
+    def lower_parameter_patterns : void
+        @function : i32
+
+        let written : Array<i32>
+        let child = first_child(function)
+
+        while child != 0:
+            if kind_of(child) == AstNodeKind.Param or kind_of(child) == AstNodeKind.ClosureParameter:
+                let name = part_of(child, AstNodeKind.BindingName)
+                let type = part_of(child, AstNodeKind.BindingType)
+
+                if name != 0 and kind_of(first_child(name)) == AstNodeKind.Tuple:
+                    take_parameter_apart(name, first_child(type), written)
+
+            child = sibling_of(child)
+
+        let body = part_of(function, AstNodeKind.Block)
+
+        if body != 0:
+            prepend(body, written)
+
+    # with no type written, each name refers into the parameter
+    def take_parameter_apart : void
+        @name : i32
+        @type : i32
+        @written : Array<i32>&
+
+        let pattern = first_child(name)
+        let source = fresh("__p", token_of(pattern))
+        let first = written.length()
+        let whole : Array<i32>
+
+        set_children(name, builder.make_identifier(source))
+        destructure_into(pattern, type, source, whole, false, written, false)
+
+        if type == 0:
+            bind_by_reference_from(written, first)
+
+    # 'for (k, (v, _)) in c' walks a name of its own, and the body starts with
+    # a 'let' per name out of it, each a reference as a loop variable is
+    def lower_pattern_loop : void
+        @for_each : i32
+
+        let head = part_of(for_each, AstNodeKind.ForHead)
+        let body = part_of(for_each, AstNodeKind.Block)
+        let walked = first_child(head)
+
+        if head == 0 or body == 0 or walked == 0 or sibling_of(walked) != 0:
+            return
+
+        if kind_of(walked) != AstNodeKind.In or kind_of(first_child(walked)) != AstNodeKind.Tuple:
+            return
+
+        let pattern = first_child(walked)
+        let name = fresh("__e", token_of(pattern))
+        let variable = builder.make_identifier(name)
+        let count = count_of(pattern)
+
+        set_sibling(variable, sibling_of(pattern))
+        set_children(walked, variable)
+
+        if count > 1:
+            module->set_pattern_length(token_of(for_each), count)
+
+        let written : Array<i32>
+        let whole : Array<i32>
+
+        destructure_into(pattern, 0, name, whole, false, written, false)
+        bind_by_reference_from(written, 0)
+        prepend(body, written)
+
+    def is_tuple_switch : bool
+        @statement : i32
+
+        if kind_of(statement) != AstNodeKind.Switch:
+            return false
+
+        let child = sibling_of(first_child(statement))
+
+        while child != 0:
+            if kind_of(child) == AstNodeKind.Case and kind_of(first_child(child)) == AstNodeKind.Tuple:
+                return true
+
+            child = sibling_of(child)
+
+        return false
+
+    # A chain of 'if's on a flag: a case that matches raises it, and one whose
+    # variant fails deep inside leaves it down for the next to try. The switch
+    # becomes the block that holds them, which is walked like any other
+    def lower_tuple_switch : void
+        @node : i32
+
+        let subject = first_child(node)
+        let like = token_of(node)
+        let one = sibling_of(subject)
+        let held = token_of(subject)
+        let written : Array<i32>
+
+        set_sibling(subject, 0)
+
+        # read once: a name is already that, and anything else is held by one
+        if kind_of(subject) != AstNodeKind.Identifier:
+            held = fresh("__sw", like)
+            written.add(declaration_of(held, 0, subject, false, like))
+
+        let matched = fresh("__m", like)
+        let group : Array<i32>
+
+        written.add(declaration_of(matched, 0, make_false(like), false, like))
+
+        while one != 0:
+            let next = sibling_of(one)
+
+            set_sibling(one, 0)
+
+            if kind_of(one) == AstNodeKind.Default:
+                written.add(make_branch(make_unmatched(matched, like), first_child(one), like))
+            else:
+                let pattern = first_child(one)
+                let body = sibling_of(pattern)
+
+                set_sibling(pattern, 0)
+                group.add(pattern)
+
+                # a case with no block shares the next one's
+                if body != 0:
+                    written.add(branch_of_group(group, body, held, matched, like))
+
+                    while not group.is_empty():
+                        group.pop()
+
+            one = next
+
+        rewrite(node, AstNodeKind.Block, token_of(node))
+
+        let last = 0
+
+        for statement in written:
+            last = builder.add_child(node, last, statement)
+
+    def branch_of_group : i32
+        @group : Array<i32>&
+        @body : i32
+        @held : i32
+        @matched : i32
+        @like : i32
+
+        let alternatives : Array<i32>
+        let parts : PatternParts
+        let always = false
+
+        for pattern in group:
+            let tests : Array<i32>
+            let whole : Array<i32>
+
+            if kind_of(pattern) == AstNodeKind.Tuple:
+                take_pattern_apart(pattern, held, whole, tests, parts)
+            else:
+                # a whole value, compared whole
+                tests.add(make_equal(builder.make_identifier(held), pattern, like))
+
+            # a pattern that tests nothing matches anything, and then so does
+            # the group
+            if tests.is_empty():
+                always = true
+            else:
+                alternatives.add(joined(AstNodeKind.LogicalAnd, TokenKind.And, "and", tests, like))
+
+        if group.length() > 1 and not (parts.captures.is_empty() and parts.variants.is_empty()):
+            report(group[0], "cases that share a block cannot capture or match a variant with a payload: which one matched is not known")
+
+        let inner = block_of_case(parts, body, held, matched, like)
+        let condition : Array<i32>
+
+        condition.add(make_unmatched(matched, like))
+
+        if not always and alternatives.length() == 1:
+            condition.add(alternatives[0])
+        elif not always:
+            let either = joined(AstNodeKind.LogicalOr, TokenKind.Or, "or", alternatives, like)
+
+            condition.add(builder.make_parenthesis(word(TokenKind.LeftParenthesis, "(", like), either))
+
+        return make_branch(joined(AstNodeKind.LogicalAnd, TokenKind.And, "and", condition, like), inner, like)
+
+    # The flag, the captures and the case's own block, inside a 'switch' for
+    # each variant whose 'default' does nothing. The last is the innermost
+    def block_of_case : i32
+        @parts : PatternParts&
+        @body : i32
+        @held : i32
+        @matched : i32
+        @like : i32
+
+        let inner = builder.make_block()
+        let last = builder.add_child(inner, 0, make_assignment(matched, make_true(like), like))
+        let i = 0
+
+        while i < parts.captures.length():
+            let name = parts.captures[i]
+            let element = element_at(held, parts.captured_at[i], name)
+
+            last = builder.add_child(inner, last, declaration_of(name, 0, element, false, name))
+            module->bind_by_reference(name)
+            module->mark_pattern_name(name, matched)
+            i += 1
+
+        builder.add_child(inner, last, body)
+        i = parts.variants.length()
+
+        while i > 0:
+            i -= 1
+
+            let made = builder.make_switch(word(TokenKind.Switch, "switch", like))
+            let hit = builder.make_case(word(TokenKind.Case, "case", like))
+            let miss = builder.make_default(word(TokenKind.Default, "default", like))
+            let nothing = builder.make_block()
+
+            builder.add_child(hit, builder.add_child(hit, 0, parts.variants[i]), inner)
+            builder.add_child(nothing, 0, builder.make_pass(word(TokenKind.Pass, "pass", like)))
+            builder.add_child(miss, 0, nothing)
+
+            let tail = builder.add_child(made, 0, element_at(held, parts.variant_at[i], like))
+
+            tail = builder.add_child(made, tail, hit)
+            builder.add_child(made, tail, miss)
+
+            inner = builder.make_block()
+            builder.add_child(inner, 0, made)
+
+        return inner
+
+    # a bare name captures, a call is a variant, a tuple goes deeper, and
+    # anything else is compared
+    def take_pattern_apart : void
+        @pattern : i32
+        @held : i32
+        @path : Array<i32>&
+        @tests : Array<i32>&
+        @parts : PatternParts&
+
+        let element = first_child(pattern)
+        let i = 0
+
+        while element != 0:
+            let next = sibling_of(element)
+            let name = token_of(element)
+            let here = path
+
+            here.add(i)
+            set_sibling(element, 0)
+
+            switch kind_of(element):
+                case Tuple:
+                    take_pattern_apart(element, held, here, tests, parts)
+
+                case Identifier:
+                    if not is_underscore(element):
+                        parts.captures.add(name)
+                        parts.captured_at.add(here)
+
+                case Call:
+                    parts.variants.add(element)
+                    parts.variant_at.add(here)
+
+                default:
+                    tests.add(make_equal(element_at(held, here, name), element, name))
+
+            element = next
+            i += 1
+
+    # 'a and b and c', or the one part alone
+    def joined : i32
+        @kind : AstNodeKind
+        @token : TokenKind
+        @text : char*
+        @parts : Array<i32>&
+        @like : i32
+
+        let whole = parts[0]
+        let i = 1
+
+        while i < parts.length():
+            whole = builder.make_binary_operator(kind, word(token, text, like), whole, parts[i])
+            i += 1
+
+        return whole
+
+    def is_tuple_assignment : bool
+        @statement : i32
+
+        return kind_of(statement) == AstNodeKind.Assignment and kind_of(first_child(statement)) == AstNodeKind.Tuple
+
+    # the right side whole into a name, even for a name, and then one
+    # assignment per place: '(a, b) = (b, a)' reads both before it writes
+    def assign_apart : void
+        @statement : i32
+        @block : i32
+
+        let pattern = first_child(statement)
+        let value = sibling_of(pattern)
+        let like = token_of(statement)
+        let source = fresh("__d", like)
+        let written : Array<i32>
+        let whole : Array<i32>
+
+        set_sibling(value, 0)
+        written.add(declaration_of(source, 0, value, false, like))
+        assign_into(pattern, source, whole, written)
+        replace(block, statement, written)
+
+    def assign_into : void
+        @pattern : i32
+        @source : i32
+        @path : Array<i32>&
+        @written : Array<i32>&
+
+        let target = first_child(pattern)
+        let i = 0
+
+        while target != 0:
+            let next = sibling_of(target)
+            let like = token_of(target)
+            let here = path
+
+            here.add(i)
+            set_sibling(target, 0)
+
+            if kind_of(target) == AstNodeKind.Tuple:
+                assign_into(target, source, here, written)
+            elif not is_underscore(target):
+                let element = element_at(source, here, like)
+
+                written.add(builder.make_binary_operator(AstNodeKind.Assignment, word(TokenKind.Assignment, "=", like), target, element))
+
+            target = next
+            i += 1
+
+    # 'let (a, (b, _)) = t' is a 'let' per name, each given its element. What
+    # is not a name is bound to one first, so it is evaluated once
+    def destructure : void
+        @statement : i32
+        @block : i32
+
+        let constant = kind_of(statement) == AstNodeKind.ConstDeclaration
+        let binding = first_child(statement)
+        let pattern = first_child(part_of(binding, AstNodeKind.BindingName))
+        let type = first_child(part_of(binding, AstNodeKind.BindingType))
+        let value = first_child(part_of(binding, AstNodeKind.BindingExpression))
+        let like = token_of(pattern)
+        let source = 0
+        let written : Array<i32>
+        let whole : Array<i32>
+
+        if value != 0 and kind_of(value) == AstNodeKind.Identifier:
+            source = token_of(value)
+        elif value != 0:
+            source = fresh("__d", like)
+            set_sibling(value, 0)
+            written.add(declaration_of(source, builder.clone(type), value, constant, like))
+
+        destructure_into(pattern, type, source, whole, constant, written, false)
+        replace(block, statement, written)
+
+    # 'through' when the type written for the whole is a reference to a tuple,
+    # '(A, B)&': then each name refers to its element
+    def destructure_into : void
+        @pattern : i32
+        @type : i32
+        @source : i32
+        @path : Array<i32>&
+        @constant : bool
+        @written : Array<i32>&
+        @through : bool
+
+        if kind_of(type) == AstNodeKind.ReferenceType and kind_of(first_child(type)) == AstNodeKind.TupleType:
+            type = first_child(type)
+            through = true
+
+        let count = count_of(pattern)
+        let child = first_child(pattern)
+
+        # there is no tuple of one: '(a)' is a in brackets and takes the whole
+        if count == 1:
+            if kind_of(child) == AstNodeKind.Tuple:
+                destructure_into(child, type, source, path, constant, written, false)
+            elif not is_underscore(child):
+                written.add(element_declaration(child, builder.clone(type), source, path, constant))
+
+            return
+
+        let one = 0
+
+        if kind_of(type) == AstNodeKind.TupleType:
+            one = first_child(type)
+
+            if one != 0 and count_of(type) != count:
+                report(pattern, "this takes ${count} elements apart, and the type written for it has ${count_of(type)}")
+                return
+
+        let i = 0
+
+        while child != 0:
+            let here = path
+
+            here.add(i)
+
+            if kind_of(child) == AstNodeKind.Tuple:
+                destructure_into(child, one, source, here, constant, written, through)
+            elif not is_underscore(child):
+                let given = builder.clone(one)
+
+                if through and given != 0 and kind_of(given) != AstNodeKind.ReferenceType:
+                    given = builder.make_reference_type(token_of(child), given)
+
+                written.add(element_declaration(child, given, source, here, constant))
+
+            child = sibling_of(child)
+            one = next_of(one)
+            i += 1
+
+    # 'let <name> = <source>[i][j]', with nothing given when there is no source
+    def element_declaration : i32
+        @name : i32
+        @type : i32
+        @source : i32
+        @path : Array<i32>&
+        @constant : bool
+
+        let token = token_of(name)
+        let value = 0
+
+        if source != 0:
+            value = element_at(source, path, token)
+
+        return declaration_of(token, type, value, constant, token)
+
+    # '<source>[i][j]...'
+    def element_at : i32
+        @source : i32
+        @path : Array<i32>&
+        @like : i32
+
+        let node = builder.make_identifier(source)
+
+        for position in path:
+            let digits = module->add_synthetic_token(TokenKind.IntegerLiteral, "${position}", like)
+            let literal = builder.make_literal(AstNodeKind.IntegerLiteral, digits)
+
+            node = builder.make_index(word(TokenKind.LeftSquareBracket, "[", like), node, literal)
+
+        return node
+
+    def declaration_of : i32
+        @name : i32
+        @type : i32
+        @value : i32
+        @constant : bool
+        @like : i32
+
+        let given = 0
+        let held = 0
+
+        if type != 0:
+            given = builder.make_binding_type(type)
+
+        if value != 0:
+            held = builder.make_binding_expression(value)
+
+        let binding = builder.make_binding(builder.make_binding_name(builder.make_identifier(name)), given, held)
+
+        if constant:
+            return builder.make_const_declaration(word(TokenKind.Const, "const", like), binding)
+
+        return builder.make_let_declaration(word(TokenKind.Let, "let", like), binding)
+
+    # directly before the statement every time, so what went in first stays in
+    # front
+    def insert_before : void
+        @block : i32
+        @statement : i32
+        @statements : Array<i32>&
+
+        put_after(block, previous_of(block, statement), statements, statement)
+
+    # The statement leaves its block in favour of these, which are walked like
+    # any other. It still points at what follows it
+    def replace : void
+        @block : i32
+        @statement : i32
+        @statements : Array<i32>&
+
+        put_after(block, previous_of(block, statement), statements, sibling_of(statement))
+
+        for one in statements:
+            walk(one, block, one)
+
+    def prepend : void
+        @block : i32
+        @statements : Array<i32>&
+
+        put_after(block, 0, statements, first_child(block))
+
+    # the statements between these two of the block; 0 before is its start
+    def put_after : void
+        @block : i32
+        @before : i32
+        @statements : Array<i32>&
+        @after : i32
+
+        for statement in statements:
+            if before == 0:
+                set_children(block, statement)
+            else:
+                set_sibling(before, statement)
+
+            before = statement
+
+        if before == 0:
+            set_children(block, after)
+        else:
+            set_sibling(before, after)
+
+    def previous_of : i32
+        @block : i32
+        @statement : i32
+
+        let previous = 0
+        let child = first_child(block)
+
+        while child != 0 and child != statement:
+            previous = child
+            child = sibling_of(child)
+
+        return previous
+
+    def refuse : void
+        @node : i32
+        @what : char*
+
+        report(node, "${what} is built before the statement it is written in, and this is not inside one")
+
+    def report : void
+        @node : i32
+        @message : String
+
+        let token = module->token(token_of(node))
+
+        module->logger.error(token.offset, token.length, message)
+
+    # 'let <name> : bool = <value>'
+    def make_flag : i32
+        @name : i32
+        @value : i32
+        @like : i32
+
+        let type = builder.make_builtin_type(word(TokenKind.Bool, "bool", like))
+
+        return declaration_of(name, type, value, false, like)
+
+    # '<name> = <value>'
+    def make_assignment : i32
+        @name : i32
+        @value : i32
+        @like : i32
+
+        let place = builder.make_identifier(name)
+
+        return builder.make_binary_operator(AstNodeKind.Assignment, word(TokenKind.Assignment, "=", like), place, value)
+
+    def make_equal : i32
+        @left : i32
+        @right : i32
+        @like : i32
+
+        return builder.make_binary_operator(AstNodeKind.Equal, word(TokenKind.Equal, "==", like), left, right)
+
+    # 'if not <condition>: break'
+    def make_exit_unless : i32
+        @condition : i32
+        @like : i32
+
+        let body = builder.make_block()
+
+        builder.add_child(body, 0, builder.make_jump(AstNodeKind.Break, word(TokenKind.Break, "break", like), 0))
+
+        return make_branch(make_not(condition, like), body, like)
+
+    def make_branch : i32
+        @condition : i32
+        @body : i32
+        @like : i32
+
+        let branch = builder.make_if(word(TokenKind.If, "if", like))
+
+        builder.add_child(branch, builder.add_child(branch, 0, condition), body)
+
+        return branch
+
+    # 'not __mN', which every branch of a tuple switch asks first
+    def make_unmatched : i32
+        @matched : i32
+        @like : i32
+
+        return make_not(builder.make_identifier(matched), like)
+
+    def make_not : i32
+        @operand : i32
+        @like : i32
+
+        return builder.make_unary_operator(AstNodeKind.LogicalNot, word(TokenKind.Not, "not", like), operand)
+
+    def make_true : i32
+        @like : i32
+
+        return builder.make_literal(AstNodeKind.True, word(TokenKind.True, "true", like))
+
+    def make_false : i32
+        @like : i32
+
+        return builder.make_literal(AstNodeKind.False, word(TokenKind.False, "false", like))
+
+    # a token of this text, pointing where 'like' points
+    def word : i32
+        @kind : TokenKind
+        @text : char*
+        @like : i32
+
+        return module->add_synthetic_token(kind, text, like)
+
+    # a name no source wrote, '__sc0'
+    def fresh : i32
+        @prefix : char*
+        @like : i32
+
+        let name = "${prefix}${counter}"
+
+        counter += 1
+
+        return module->add_synthetic_token(TokenKind.Identifier, name, like)
+
+    def bind_by_reference_from : void
+        @written : Array<i32>&
+        @first : i32
+
+        let i = first
+
+        while i < written.length():
+            let name = first_child(first_child(first_child(written[i])))
+
+            module->bind_by_reference(token_of(name))
+            i += 1
+
+    # every child of the one, in order, at the end of the other
+    def move_children : void
+        @from : i32
+        @to : i32
+
+        let child = first_child(from)
+        let last = 0
+
+        while child != 0:
+            let next = sibling_of(child)
+
+            set_sibling(child, 0)
+            last = builder.add_child(to, last, child)
+            child = next
+
+        set_children(from, 0)
+
+    # the node is something else now, and holds nothing
+    def rewrite : void
+        @node : i32
+        @kind : AstNodeKind
+        @token : i32
+
+        module->ast.node(node).kind = kind
+        module->ast.node(node).token = token
+        module->ast.node(node).children = 0
+
+    # the last child of that kind, 0 when there is none
+    def part_of : i32
+        @node : i32
+        @kind : AstNodeKind
+
+        let found = 0
+        let child = first_child(node)
+
+        while child != 0:
+            if kind_of(child) == kind:
+                found = child
+
+            child = sibling_of(child)
+
+        return found
+
+    def count_of : i32
+        @node : i32
+
+        let count = 0
+        let child = first_child(node)
+
+        while child != 0:
+            count += 1
+            child = sibling_of(child)
+
+        return count
+
+    def is_underscore : bool
+        @node : i32
+
+        return kind_of(node) == AstNodeKind.Identifier and module->token_value(token_of(node)) == String("_")
+
+    # Reading 0, which is 'no node here', gives nothing and the kind Unknown
+    def kind_of : AstNodeKind
+        @node : i32
+
+        return module->ast.node(node).kind
+
+    def first_child : i32
+        @node : i32
+
+        return module->ast.node(node).children
+
+    def sibling_of : i32
+        @node : i32
+
+        return module->ast.node(node).sibling
+
+    # the same, for a node that may not be there
+    def next_of : i32
+        @node : i32
+
+        if node == 0:
+            return 0
+
+        return sibling_of(node)
+
+    def token_of : i32
+        @node : i32
+
+        return module->ast.node(node).token
+
+    def set_sibling : void
+        @node : i32
+        @sibling : i32
+
+        module->ast.node(node).sibling = sibling
+
+    def set_children : void
+        @node : i32
+        @children : i32
+
+        module->ast.node(node).children = children
+
+# A chunk's raw text as a string literal. An escape means the same inside one,
+# so both its characters go through, and a bare '"' would close it early
+def quoted : String
+    @text : String
+
+    let made : String
+    let i = 0
+
+    made.append('"')
+
+    while i < text.length():
+        if text[i] == '\\' and i + 1 < text.length():
+            made.append(text[i])
+            i += 1
+        elif text[i] == '"':
+            made.append('\\')
+
+        made.append(text[i])
+        i += 1
+
+    made.append('"')
+
+    return made

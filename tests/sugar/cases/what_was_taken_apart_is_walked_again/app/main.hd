@@ -1,0 +1,30 @@
+# What a pattern leaves behind is a statement like any other: a template
+# string in one is still built before it. And three forms no other case
+# writes: two variants in one tuple, each a switch around the next; a pattern
+# typed as a reference to a tuple that already holds one; and an escaped quote
+# in a chunk, which goes through as it was written.
+
+enum Shape:
+    Dot
+    Circle : f64
+
+def both : i32
+    @(a, b) : (i32&, i32)&
+
+    return a + b
+
+def main : i32
+    let n = 1
+    let (line, m) = ("n is ${n}", 2)
+    let quoted = "a \"${m}\" b"
+    let t = (Shape.Circle(1.0), Shape.Circle(2.0))
+
+    (n, line) = (m, "m is ${m}")
+
+    switch t:
+        case (Circle(r), Circle(s)):
+            n = 3
+        default:
+            pass
+
+    return n

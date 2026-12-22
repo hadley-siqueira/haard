@@ -1,0 +1,50 @@
+# hdc.tools.show_sugar -- one project's entry module, written back as Haard
+# after the sugar was taken apart, and then what was said about it.
+#
+# The twin of tests/sugar/show.cpp, which prints after every phase: one of its
+# goldens shows what the type phase rewrites, and tests/run.sh names it.
+import std.path
+import hdc.source.source_file
+import hdc.compilation.compilation
+import hdc.pretty_printer.pretty_printer
+import hdc.tools.text
+
+def main : i32
+    @args : String[]
+
+    if args.length() < 2:
+        println("usage: show_sugar <case directory>")
+        return 2
+
+    let directory = args[1]
+    let table = join(directory, "table.tbl")
+    let compilation : Compilation
+    let naming : SourceFile
+    let printer : PrettyPrinter
+    let source : String
+
+    if exists(table) and not compilation.set_roots(table):
+        println("table error: ${compilation.error}")
+        return 0
+
+    if not naming.open(join(directory, "entry").text()):
+        println("show_sugar: ${directory} names no entry")
+        return 2
+
+    compilation.build(join(directory, naming.line_text(1)))
+    printer.set_module(compilation.modules[0])
+
+    if printer.print_tree(source):
+        print(source)
+
+    # both spellings the case can be reached by are this machine's
+    let text = compilation.text_of_diagnostics()
+
+    text = without(text, canonical(directory) + String("/"))
+    text = without(text, directory + String("/"))
+
+    if not text.is_empty():
+        print("\n--- diagnostics\n")
+        print(text)
+
+    return 0

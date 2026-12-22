@@ -216,7 +216,9 @@ The other choice is a round of the small bugs of section 1.
 
 3. **Three cases of `tests/compilation` are compared up to their diagnostics**, which come
    from phases not written in Haard yet; `bootstrap/tests/run.sh` names them in `later`,
-   and each fails there the day its phase prints something.
+   and each fails there the day its phase prints something. One of `tests/sugar`,
+   `a_loop_takes_a_tuple_apart`, is skipped there (`elsewhere`) until the type phase
+   takes a `for x in` apart.
 
 ## 7. The agenda (`docs/design/README.md`)
 

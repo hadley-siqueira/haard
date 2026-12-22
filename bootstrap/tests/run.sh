@@ -17,6 +17,10 @@
 #   tests/string_table   build/check_strings       the interned names; it has no
 #                                                  goldens, so the two programs
 #                                                  are run and compared
+#   tests/sugar          build/show_sugar          the sugar taken apart
+#   lower_sugar.cpp      build/lower_sugar         the same with no phase after
+#                                                  it, over every source of the
+#                                                  repository
 #
 # Each suite runs from its own directory and names a case 'cases/<name>.hd',
 # or 'cases/<name>' where a case is a directory, because that is how its
@@ -74,6 +78,10 @@ later=" a_module_named_like_the_runtimes_is_not_it \
 the_runtime_comes_after_the_program \
 the_same_sources_checked_in_full "
 
+# The case of tests/sugar whose golden shows a loop the type phase took apart.
+# lower_sugar, below, compares it at the end of the pass itself
+elsewhere=a_loop_takes_a_tuple_apart
+
 golden_of() {
     if [ "$1" = compilation ] && [[ "$later" == *" $2 "* ]]; then
         sed '/^diagnostics:$/,$d' "expected/$2.txt"
@@ -114,6 +122,12 @@ suite() {
 
         case_name=$(basename "$case" .hd)
         done=$((done + 1))
+
+        if [ "$name/$case_name" = "sugar/$elsewhere" ]; then
+            printf '[%3d/%d] SKIP  %s (compared by lower_sugar)\n' \
+                "$done" "$total" "$case_name"
+            continue
+        fi
 
         if [ "$shape" = directory ]; then
             got=$(timeout 5 "$tool" "cases/$case_name" 2>&1)
@@ -156,6 +170,7 @@ suite ast_query query_declarations file
 suite module_finder find_modules directory
 suite compilation build_modules directory
 suite symbol_table collect_symbols file
+suite sugar show_sugar directory
 
 echo
 echo "string_table, against what tests/string_table prints"
@@ -177,6 +192,51 @@ elif ! difference=$(diff -u <(printf '%s\n' "$out") \
 else
     printf '[  1/1] %sPASS%s  every check\n' "$green" "$reset"
     passed=$((passed + 1))
+fi
+
+echo
+echo "lower_sugar, against the C++ pass on every source of the repository"
+
+sources=()
+
+for one in token/token token_stream/token_stream ast/ast ast/ast_builder \
+        ast/ast_node ast_query/ast_query source_file/source_file log/log \
+        scanner/scanner parser/parser module/module type_table/type_table \
+        resolution_table/resolution_table string_table/string_table \
+        symbol_table/symbol_table pretty_printer/pretty_printer \
+        sugar/sugar_lowerer; do
+    sources+=("$oracle/src/haard/$one.cpp")
+done
+
+. "$oracle/tests/objects.sh"
+
+if ! haard_objects "$oracle" "${sources[@]}" \
+        || ! g++ -std=c++20 -I"$oracle/src" -o "$build/lower_sugar" \
+            tests/lower_sugar.cpp "${HAARD_OBJECTS[@]}"; then
+    printf '%sFAIL%s  the C++ one does not build\n' "$red" "$reset"
+    failed=$((failed + 1))
+else
+    (cd "$oracle" && find bootstrap examples std tests toolchain \
+        -name '*.hd' | sort) > "$build/sources"
+
+    (cd "$oracle" && xargs "$build/lower_sugar" < "$build/sources") \
+        > "$build/lower_sugar.cpp.txt" 2>&1
+    want=$?
+    (cd "$oracle" && timeout 60 xargs "$bootstrap/build/lower_sugar" \
+        < "$build/sources") > "$build/lower_sugar.hd.txt" 2>&1
+    got=$?
+
+    if [ $want -ne 0 ] || [ $got -ne 0 ] || ! difference=$(diff -u \
+            "$build/lower_sugar.cpp.txt" "$build/lower_sugar.hd.txt"); then
+        printf '%sFAIL%s  the two differ (exits %d and %d)\n' "$red" "$reset" \
+            "$want" "$got"
+        printf '%s\n' "${difference:-}" | indented
+        failed=$((failed + 1))
+    else
+        printf '[  1/1] %sPASS%s  %d sources\n' "$green" "$reset" \
+            "$(wc -l < "$build/sources")"
+        passed=$((passed + 1))
+    fi
 fi
 
 echo

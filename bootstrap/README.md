@@ -1,10 +1,10 @@
 # hdc, in Haard
 
-The Haard compiler written in Haard. **The scanner, the parser, the module loop
-and the symbol table so far**: a program is read from its table or its
-manifests, and every module it reaches is found, scanned, parsed and its names
-collected. They are judged by the C++ compiler's own suites, 525 cases, byte
-for byte but for three whose diagnostics come from phases not written here yet.
+The Haard compiler written in Haard. **The scanner, the parser, the module
+loop, the sugar and the symbol table so far**: a program is read from its table
+or its manifests, and every module it reaches is found, scanned, parsed, its
+sugar taken apart and its names collected. They are judged by the C++
+compiler's own suites, 545 cases, byte for byte but for three whose diagnostics come from phases not written here yet.
 
 It is laid out as a real Haard project and built the way one is: a manifest
 written by hand, `hdc` writing the whole program as one C++ file, and a C++
@@ -44,6 +44,7 @@ dumps points at one function here and its namesake there.
 | `manifest/manifest.hd` | `hdc.manifest.manifest` | `src/haard/manifest/manifest.cpp` |
 | `manifest/package_loader.hd` | `hdc.manifest.package_loader` | `src/haard/manifest/package_loader.cpp` |
 | `compilation/compilation.hd` | `hdc.compilation.compilation` | `src/haard/compilation/`, as far as the imports |
+| `sugar/sugar_lowerer.hd` | `hdc.sugar.sugar_lowerer` | `src/haard/sugar/sugar_lowerer.cpp` |
 | `string_table/string_table.hd` | `hdc.string_table.string_table` | `src/haard/string_table/` |
 | `symbol_table/symbol_table.hd` | `hdc.symbol_table.symbol_table` | `src/haard/symbol_table/symbol_table.cpp` |
 | `symbol_table/symbol_collector.hd` | `hdc.symbol_table.symbol_collector` | `src/haard/symbol_table/symbol_collector.cpp` |
@@ -54,6 +55,10 @@ dumps points at one function here and its namesake there.
 | `tools/build_modules.hd` | `hdc.tools.build_modules` | `tests/compilation/build.cpp` |
 | `tools/collect_symbols.hd` | `hdc.tools.collect_symbols` | `tests/symbol_table/collect.cpp` |
 | `tools/check_strings.hd` | `hdc.tools.check_strings` | `tests/string_table/test_string_table.cpp` |
+
+| `tools/show_sugar.hd` | `hdc.tools.show_sugar` | `tests/sugar/show.cpp` |
+| `tools/lower_sugar.hd` | `hdc.tools.lower_sugar` | `tests/lower_sugar.cpp`, here |
+| `tools/text.hd` | `hdc.tools.text` | none: what two of the tools share |
 
 A tool is a program of its own: a file in `tools/` with a `main`. The
 `Makefile` builds each one from the same modules.
@@ -84,11 +89,19 @@ with the goldens that suite already holds:
 | `tests/module_finder` (22) | `find_modules` | what each import resolves to |
 | `tests/compilation` (19) | `build_modules` | the modules, in order, and what each depends on |
 | `tests/symbol_table` (14) | `collect_symbols` | the scopes, the names in each, the candidates of each name |
+| `tests/sugar` (19) | `show_sugar` | the entry module written back with its sugar taken apart |
 | `tests/string_table` (1) | `check_strings` | no golden: the two programs make the same checks and must print the same |
 
 Three cases of `tests/compilation` end in a diagnostic of a phase that is not
 written here yet. `tests/run.sh` names them, compares them up to the
 diagnostics, and fails the day one is printed, so the list cannot go stale.
+
+`tests/sugar` prints once every phase has run, and one of its cases,
+`a_loop_takes_a_tuple_apart`, shows a loop the type phase took apart. It is
+skipped by name, and `lower_sugar` covers it: that one stops at the end of the
+pass, in both languages, and `tests/run.sh` compares the two on every `.hd` of
+the repository -- the tree written back, each node with where its token points,
+and what the pass marks for the phases after it, which no golden shows.
 
 So the answer to every case was written down before a line of this was, by
 the C++ phase this one has to agree with. The round trip is the parser
@@ -164,8 +177,9 @@ The string table found another:
 
 ## What is next
 
-The phases after the symbol table: the sugar, which runs before it, the type
-table and the name resolver.
+The phases after the symbol table: the type table and the name resolver. The
+two passes that take apart a `for x in` and a `switch` need types, and come
+with them.
 Each is judged by its own suite's goldens, the way these are. The support
 package (`docs/PENDING.md`, 2.4) enters with the first phase that needs it.
 

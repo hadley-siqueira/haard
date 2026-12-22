@@ -12,6 +12,7 @@ import hdc.source.source_file
 import hdc.ast_query.ast_query
 import hdc.compilation.compilation
 import hdc.string_table.string_table
+import hdc.tools.text
 
 def main : i32
     @args : String[]
@@ -200,38 +201,3 @@ def same_tree : bool
         b = other.sibling
 
     return a == 0 and b == 0
-
-# the text with every 'part' taken out of it
-def without : String
-    @text : String
-    @part : String
-
-    let made : String
-    let i = 0
-
-    while i < text.length():
-        if slice_is(text, i, part):
-            i += part.length()
-        else:
-            made.append(text[i])
-            i += 1
-
-    return made
-
-def slice_is : bool
-    @text : String&
-    @from : i32
-    @part : String&
-
-    if from + part.length() > text.length():
-        return false
-
-    let i = 0
-
-    while i < part.length():
-        if text[from + i] != part[i]:
-            return false
-
-        i += 1
-
-    return true

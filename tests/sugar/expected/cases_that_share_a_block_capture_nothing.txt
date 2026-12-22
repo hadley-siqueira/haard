@@ -1,0 +1,19 @@
+def main : i32
+    let t = (1, 2)
+    
+        let __m0 = false
+        if not __m0 and (t[0] == 0 or t[0] == 1 and t[1] == 0):
+            __m0 = true
+            let n = t[1]
+            
+                pass
+        if not __m0:
+            pass
+    return 0
+
+--- diagnostics
+error: cases that share a block cannot capture or match a variant with a payload: which one matched is not known
+ --> app/main.hd:8:14
+  |
+8 |         case (0, n):
+  |              ^
