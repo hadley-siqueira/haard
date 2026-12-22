@@ -59,6 +59,10 @@ class SymbolTable:
     symbols : Array<Symbol>
     candidates : Array<Candidate>
 
+    # a node to the scope it opened, which the later phases ask of every
+    # declaration. The C++ one searches, or builds this map once per walk
+    opened_by : Hash<i32, i32>
+
     def init : void
         # the sentinels, and then the module's scope, which is therefore 1
         open_scope(0, 0)
@@ -79,6 +83,10 @@ class SymbolTable:
         made.symbols = 0
         made.owner = owner
         scopes.add(made)
+
+        # the sentinel is no scope, and the first one a node opens is its own
+        if scopes.length() > 1 and not opened_by.has(owner):
+            opened_by.add(owner, scopes.length() - 1)
 
         return scopes.length() - 1
 
@@ -135,15 +143,10 @@ class SymbolTable:
     def scope_owned_by : i32
         @node : i32
 
-        let scope = 1
+        if not opened_by.has(node):
+            return 0
 
-        while scope < scopes.length():
-            if scopes[scope].owner == node:
-                return scope
-
-            scope += 1
-
-        return 0
+        return opened_by[node]
 
     # and from a declaration to its symbol side
     def candidate_of : i32

@@ -1,0 +1,23 @@
+app.main:
+    main  i32
+    bare  <none>
+    short  <none>
+  18 types interned
+lib.pair:
+    Pair  lib.pair.Pair
+    A  A
+    B  B
+    first  A
+    second  B
+  20 types interned
+diagnostics:
+error: 'Pair' takes 2 type arguments, and 0 were written
+ --> app/main.hd:7:19
+  |
+7 |     let bare : p::Pair*
+  |                   ^^^^
+error: 'Pair' takes 2 type arguments, and 1 was written
+ --> app/main.hd:8:20
+  |
+8 |     let short : p::Pair<i32>*
+  |                    ^^^^

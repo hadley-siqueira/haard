@@ -1,0 +1,264 @@
+# hdc.name_resolver.name_resolver -- every declaration a name may mean.
+#
+# The twin of src/haard/name_resolver/name_resolver.cpp, function by function.
+# It gathers and never decides: choosing by signature is the overload
+# resolver's, and a name nothing declares is reported by whoever asked.
+import hdc.ast.ast_node
+import hdc.compilation.compilation
+import hdc.module.module
+import hdc.string_table.string_table
+import hdc.symbol_table.symbol_table
+import hdc.type_table.type_table
+
+# one declaration, seen from another module
+struct Candidacy:
+    module : i32
+    candidate : i32
+
+class NameResolver:
+    compilation : Compilation*
+
+    def init : void
+        compilation = null
+
+    # The scopes outward, then the imports in the order they are written
+    # (record 0009), and last the variants of the enums in view: a name has low
+    # priority as a variant, so anything else called that wins
+    def resolve : Array<Candidacy>
+        @where : i32
+        @scope : i32
+        @name : String
+
+        let found : Array<Candidacy>
+        let hash = hash_name(name)
+
+        if gather_in_module(found, where, scope, hash, name):
+            return found
+
+        let importer = compilation->modules[where]
+
+        for dependency in importer->dependencies:
+            gather_module_symbol(found, dependency.module, hash, name)
+
+        if found.is_empty():
+            gather_variants(found, where, hash, name)
+
+            for dependency in importer->dependencies:
+                gather_variants(found, dependency.module, hash, name)
+
+        return found
+
+    def gather_variants : void
+        @found : Array<Candidacy>&
+        @where : i32
+        @hash : u32
+        @name : String&
+
+        let owner = compilation->modules[where]
+        let interned = owner->strings.find(hash, name)
+
+        if interned == INVALID_STRING:
+            return
+
+        let table = &owner->symbols
+        let scope = table->get_module_scope()
+
+        while scope < table->scopes.length():
+            let holder = table->scopes[scope].owner
+
+            # A clone of a generic enum is not in view: it is declared under a
+            # name no source can write so that no lookup reaches it, and this
+            # one would, by its variants
+            if holder != 0 and owner->ast.node(holder).kind == AstNodeKind.Enum:
+                if owner->instantiation_of(table->candidate_of(holder)) < 0:
+                    gather(found, where, table->find(scope, interned))
+
+            scope += 1
+
+    # the same with the imports left off, which is what a missing 'let' asks
+    def resolve_in_module : Array<Candidacy>
+        @where : i32
+        @scope : i32
+        @name : String
+
+        let found : Array<Candidacy>
+
+        gather_in_module(found, where, scope, hash_name(name), name)
+
+        return found
+
+    # Whether something shadowed: a function joins the set and the walk goes on
+    # outward, anything else stops it
+    def gather_in_module : bool
+        @found : Array<Candidacy>&
+        @where : i32
+        @scope : i32
+        @hash : u32
+        @name : String&
+
+        let importer = compilation->modules[where]
+        let table = &importer->symbols
+
+        # a name this module never wrote is in none of its scopes, and may
+        # still be in a base's, which lives in a module of its own
+        let interned = importer->strings.find(hash, name)
+
+        while scope != 0:
+            if interned != INVALID_STRING:
+                let name_at = table->find(scope, interned)
+
+                gather(found, where, name_at)
+
+                if name_at != 0 and not only_functions(where, name_at):
+                    return true
+
+            let owner = table->scopes[scope].owner
+
+            # a base is part of what the class means, and not outside it
+            if owner != 0 and declares_a_type(importer->ast.node(owner).kind):
+                if gather_bases(found, where, owner, hash, name):
+                    return true
+
+            scope = table->scopes[scope].parent
+
+        return false
+
+    def declares_a_type : bool
+        @kind : AstNodeKind
+
+        switch kind:
+            case Class:
+            case Struct:
+            case Union:
+            case Enum:
+                return true
+
+            default:
+                return false
+
+    def gather_bases : bool
+        @found : Array<Candidacy>&
+        @where : i32
+        @declaration : i32
+        @hash : u32
+        @name : String&
+
+        let owner = where
+        let candidate = compilation->modules[where]->symbols.candidate_of(declaration)
+
+        # a class reached twice is a cycle, which nothing rejects yet
+        let seen : Array<Candidacy>
+
+        while candidate != 0:
+            let holder = compilation->modules[owner]
+            let entry = holder->types.get(holder->symbols.candidates[candidate].base)
+
+            if entry.kind != TypeKind.Named:
+                return false
+
+            owner = entry.module
+            candidate = entry.subject
+
+            for already in seen:
+                if already.module == owner and already.candidate == candidate:
+                    return false
+
+            seen.add(candidacy(owner, candidate))
+            holder = compilation->modules[owner]
+
+            # the name means nothing there until it is that module's own index
+            let table = &holder->symbols
+            let interned = holder->strings.find(hash, name)
+            let body = table->scope_owned_by(table->candidates[candidate].ast_node)
+
+            if interned != INVALID_STRING and body != 0:
+                let name_at = table->find(body, interned)
+
+                gather(found, owner, name_at)
+
+                if name_at != 0 and not only_functions(owner, name_at):
+                    return true
+
+        return false
+
+    # '::name'
+    def resolve_at_module : Array<Candidacy>
+        @where : i32
+        @name : String
+
+        return resolve(where, compilation->modules[where]->symbols.get_module_scope(), name)
+
+    # 'alias::name'. A star's alias covers all it brought (record 0006), so
+    # this can be as ambiguous as the bare name
+    def resolve_qualified : Array<Candidacy>
+        @where : i32
+        @alias : String
+        @name : String
+
+        let found : Array<Candidacy>
+        let importer = compilation->modules[where]
+        let wanted = importer->strings.find(hash_name(alias), alias)
+
+        if wanted == INVALID_STRING:
+            return found
+
+        let hash = hash_name(name)
+
+        for dependency in importer->dependencies:
+            if dependency.alias == wanted:
+                gather_module_symbol(found, dependency.module, hash, name)
+
+        return found
+
+    # the candidates of one symbol, in the order they were declared; none for 0
+    def gather : void
+        @found : Array<Candidacy>&
+        @where : i32
+        @name_at : i32
+
+        let table = &compilation->modules[where]->symbols
+        let candidate = table->symbols[name_at].candidates
+
+        while candidate != 0:
+            found.add(candidacy(where, candidate))
+            candidate = table->candidates[candidate].next
+
+    def only_functions : bool
+        @where : i32
+        @name_at : i32
+
+        let table = &compilation->modules[where]->symbols
+        let candidate = table->symbols[name_at].candidates
+
+        while candidate != 0:
+            if table->candidates[candidate].kind != SymbolKind.Function:
+                return false
+
+            candidate = table->candidates[candidate].next
+
+        return true
+
+    # Only what a module declares at its top level: its own imports are not
+    # reachable through it (record 0008)
+    def gather_module_symbol : void
+        @found : Array<Candidacy>&
+        @where : i32
+        @hash : u32
+        @name : String&
+
+        let dependency = compilation->modules[where]
+        let interned = dependency->strings.find(hash, name)
+
+        if interned != INVALID_STRING:
+            gather(found, where, dependency->symbols.find(dependency->symbols.get_module_scope(), interned))
+
+def candidacy : Candidacy
+    @where : i32
+    @candidate : i32
+
+    let made : Candidacy
+
+    made.module = where
+    made.candidate = candidate
+
+    return made

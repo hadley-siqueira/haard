@@ -1,0 +1,10 @@
+# Two ways a generic's name is not a type: with no arguments at all, and with
+# the wrong number of them. Both behind an alias, where the caret has to land on
+# the name and not on the '::' (record 0002).
+import lib.pair as p
+
+def main : i32
+    let bare : p::Pair*
+    let short : p::Pair<i32>*
+
+    return 0

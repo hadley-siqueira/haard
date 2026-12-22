@@ -1,0 +1,121 @@
+# hdc.type_table.type_namer -- a type written back the way the source writes
+# it, which is how every diagnostic names one.
+#
+# The twin of ExpressionTyper::name_in in src/haard/type_table/. A class of
+# its own here, because the phases before the expressions already name types.
+import hdc.ast.ast_node
+import hdc.compilation.compilation
+import hdc.ast_query.ast_query
+import hdc.symbol_table.symbol_table
+import hdc.type_table.type_table
+
+class TypeNamer:
+    compilation : Compilation*
+
+    # a declaration's name with its module's in front, when it has one
+    qualified : bool
+
+    def init : void
+        compilation = null
+        qualified = false
+
+    def name_of : String
+        @owner : i32
+        @type : i32
+
+        let types = &compilation->modules[owner]->types
+        let entry = types->get(type)
+        let arguments = types->get_arguments(type)
+
+        switch entry.kind:
+            case Builtin:
+                return String(builtin_name(entry.subject))
+
+            case Pointer:
+                return name_of(owner, arguments[0]) + String("*")
+
+            case Reference:
+                return name_of(owner, arguments[0]) + String("&")
+
+            case MoveReference:
+                return name_of(owner, arguments[0]) + String("&&")
+
+            case Array:
+                if entry.subject == NO_LENGTH:
+                    return name_of(owner, arguments[0]) + String("[]")
+
+                return "${name_of(owner, arguments[0])}[${entry.subject as u32}]"
+
+            case Tuple:
+                return "(${joined(owner, arguments, ", ")})"
+
+            case Function:
+                return joined(owner, arguments, " -> ")
+
+            case Generic:
+                return declaration_name(entry.module, entry.subject)
+
+            case Named:
+                return name_of_named(owner, entry, arguments)
+
+            default:
+                return "<none>"
+
+    # A clone is a class and carries no arguments in its type (record 0002):
+    # they are in the record that made it, and in the table of its module
+    def name_of_named : String
+        @owner : i32
+        @entry : Type
+        @arguments : Array<i32>&
+
+        let name = declaration_name(entry.module, entry.subject)
+        let declaring = compilation->modules[entry.module]
+        let made = declaring->instantiation_of(entry.subject)
+
+        if made >= 0:
+            return "${name}<${joined(entry.module, declaring->instantiations[made].arguments, ", ")}>"
+
+        if arguments.is_empty():
+            return name
+
+        return "${name}<${joined(owner, arguments, ", ")}>"
+
+    # a function that another takes or gives back is bracketed, or its arrows
+    # would read as the outer one's (record 0058)
+    def joined : String
+        @owner : i32
+        @arguments : Array<i32>&
+        @between : char*
+
+        let text : String
+        let arrows = String(between) == String(" -> ")
+
+        for argument in arguments:
+            if not text.is_empty():
+                text.append(between)
+
+            if arrows and compilation->modules[owner]->types.is_a(argument, TypeKind.Function):
+                text.append("(${name_of(owner, argument)})")
+            else:
+                text.append(name_of(owner, argument))
+
+        return text
+
+    def declaration_name : String
+        @owner : i32
+        @candidate : i32
+
+        let holder = compilation->modules[owner]
+        let found = holder->symbols.candidates[candidate]
+        let query : AstQuery
+
+        query.set_module(holder)
+
+        # a generic parameter is its own identifier and wraps nothing
+        if found.kind == SymbolKind.Generic:
+            return query.text_of(found.ast_node)
+
+        if qualified and not holder->name.is_empty():
+            return "${holder->name}.${query.get_declaration_name(found.ast_node)}"
+
+        return query.get_declaration_name(found.ast_node)

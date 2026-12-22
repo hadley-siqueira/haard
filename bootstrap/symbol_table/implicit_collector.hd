@@ -1,0 +1,81 @@
+# hdc.symbol_table.implicit_collector -- the names an assignment declares by
+# being written: 'n = 1' with no n in view (record 0027).
+#
+# The twin of src/haard/symbol_table/implicit_collector.cpp. It runs after the
+# types, because 'in view' includes a field of a base, and a base is a type.
+import hdc.ast.ast_node
+import hdc.ast_query.ast_query
+import hdc.compilation.compilation
+import hdc.module.module
+import hdc.name_resolver.name_resolver
+import hdc.symbol_table.symbol_table
+
+class ImplicitCollector:
+    names : NameResolver
+    query : AstQuery
+    module : Module*
+    index : i32
+
+    # per module, how many of its declarations were walked
+    walked : Hash<i32, i32>
+
+    def init : void
+        module = null
+        index = 0
+
+    # whether there was anything new to walk, a clone being a declaration more
+    def declare : bool
+        @where : i32
+
+        index = where
+        module = names.compilation->modules[where]
+        query.set_module(module)
+
+        let declarations = query.get_declarations()
+        let i = 0
+
+        if walked.has(where):
+            i = walked[where]
+
+        if i >= declarations.length():
+            return false
+
+        while i < declarations.length():
+            walk(declarations[i], module->symbols.get_module_scope())
+            i += 1
+
+        walked.add(where, i)
+
+        return true
+
+    # in source order: the first 'n = 1' declares, and the ones after find it
+    def walk : void
+        @node : i32
+        @scope : i32
+
+        let opened = module->symbols.scope_owned_by(node)
+
+        if opened != 0:
+            scope = opened
+
+        if query.kind_of(node) == AstNodeKind.Assignment:
+            declare_target(scope, node)
+
+        for child in query.get_children(node):
+            walk(child, scope)
+
+    # the candidate points at the assignment, as a 'let''s does at its binding:
+    # the value is what the name's type is inferred from
+    def declare_target : void
+        @scope : i32
+        @assignment : i32
+
+        let target = query.first_child(assignment)
+
+        if query.kind_of(target) != AstNodeKind.Identifier:
+            return
+
+        let name = query.text_of(target)
+
+        if names.resolve_in_module(index, scope, name).is_empty():
+            module->symbols.declare(scope, module->strings.intern(name), SymbolKind.Variable, assignment)

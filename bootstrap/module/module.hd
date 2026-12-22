@@ -10,6 +10,7 @@ import hdc.log.logger
 import hdc.ast.ast
 import hdc.string_table.string_table
 import hdc.symbol_table.symbol_table
+import hdc.type_table.type_table
 
 # One module this one sees, as an index into the compilation's list. The alias
 # is interned in the importer, the only place it means anything, and
@@ -17,6 +18,15 @@ import hdc.symbol_table.symbol_table
 class Dependency:
     module : i32
     alias : i32
+
+# A generic written with arguments, as the declaration it became (record 0002).
+# It belongs to the module that declared the generic, and its arguments are in
+# that module's table
+class Instantiation:
+    # the generic's candidate, and the clone's
+    origin : i32
+    made : i32
+    arguments : Array<i32>
 
 class Module:
     # the dotted name and the root it was found in: none and -1 for a file
@@ -37,6 +47,8 @@ class Module:
     ast : Ast
     strings : StringTable
     symbols : SymbolTable
+    types : TypeTable
+    instantiations : Array<Instantiation>
 
     # What a token past the end is, the way TokenStream::get_token answers:
     # a walk off the end reads an end of file instead of past the Array
@@ -150,6 +162,52 @@ class Module:
 
         return pattern_lengths[for_token]
 
+    # the clone already made for these arguments, 0 when there is none
+    def find_instantiation : i32
+        @origin : i32
+        @arguments : Array<i32>&
+
+        for entry in instantiations:
+            if entry.origin == origin and same_list(entry.arguments, arguments):
+                return entry.made
+
+        return 0
+
+    def add_instantiation : void
+        @origin : i32
+        @made : i32
+        @arguments : Array<i32>&
+
+        let entry : Instantiation
+
+        entry.origin = origin
+        entry.made = made
+        entry.arguments = arguments
+        instantiations.add(entry)
+
+    # which one made this candidate, -1 for one the source wrote
+    def instantiation_of : i32
+        @candidate : i32
+
+        let i = 0
+
+        while i < instantiations.length():
+            if instantiations[i].made == candidate:
+                return i
+
+            i += 1
+
+        return -1
+
+    # a diagnostic that points at a node
+    def report : void
+        @node : i32
+        @message : String
+
+        let at = ast.node(node).token
+
+        logger.error(token(at).offset, token(at).length, message)
+
     def add_dependency : void
         @index : i32
         @alias : i32
@@ -172,3 +230,20 @@ class Module:
             i += 1
 
         return false
+
+def same_list : bool
+    @left : Array<i32>&
+    @right : Array<i32>&
+
+    if left.length() != right.length():
+        return false
+
+    let i = 0
+
+    while i < left.length():
+        if left[i] != right[i]:
+            return false
+
+        i += 1
+
+    return true

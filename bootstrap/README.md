@@ -1,10 +1,11 @@
 # hdc, in Haard
 
 The Haard compiler written in Haard. **The scanner, the parser, the module
-loop, the sugar and the symbol table so far**: a program is read from its table
-or its manifests, and every module it reaches is found, scanned, parsed, its
-sugar taken apart and its names collected. They are judged by the C++
-compiler's own suites, 545 cases, byte for byte but for three whose diagnostics come from phases not written here yet.
+loop, the sugar, the symbol table and the types a program writes so far**: a
+program is read from its table or its manifests, every module it reaches is
+found, scanned, parsed, its sugar taken apart and its names collected, and
+every declaration has the type it was written with. They are judged by the C++
+compiler's own suites, 546 cases, byte for byte but for three whose diagnostics come from phases not written here yet.
 
 It is laid out as a real Haard project and built the way one is: a manifest
 written by hand, `hdc` writing the whole program as one C++ file, and a C++
@@ -48,6 +49,14 @@ dumps points at one function here and its namesake there.
 | `string_table/string_table.hd` | `hdc.string_table.string_table` | `src/haard/string_table/` |
 | `symbol_table/symbol_table.hd` | `hdc.symbol_table.symbol_table` | `src/haard/symbol_table/symbol_table.cpp` |
 | `symbol_table/symbol_collector.hd` | `hdc.symbol_table.symbol_collector` | `src/haard/symbol_table/symbol_collector.cpp` |
+| `symbol_table/implicit_collector.hd` | `hdc.symbol_table.implicit_collector` | `src/haard/symbol_table/implicit_collector.cpp` |
+| `name_resolver/name_resolver.hd` | `hdc.name_resolver.name_resolver` | `src/haard/name_resolver/name_resolver.cpp` |
+| `type_table/type_table.hd` | `hdc.type_table.type_table` | `src/haard/type_table/type_table.cpp` |
+| `type_table/type_builder.hd` | `hdc.type_table.type_builder` | `src/haard/type_table/type_builder.cpp` |
+| `type_table/instantiator.hd` | `hdc.type_table.instantiator` | `src/haard/type_table/instantiator.cpp` |
+| `type_table/coercion.hd` | `hdc.type_table.coercion` | `src/haard/type_table/coercion.cpp` |
+| `type_table/type_collector.hd` | `hdc.type_table.type_collector` | `src/haard/type_table/type_collector.cpp`, the first of its two passes |
+| `type_table/type_namer.hd` | `hdc.type_table.type_namer` | `ExpressionTyper::name_in`, in `src/haard/type_table/` |
 | `tools/dump_tokens.hd` | `hdc.tools.dump_tokens` | `tests/scanner/dump_tokens.cpp` |
 | `tools/parse_and_print.hd` | `hdc.tools.parse_and_print` | `tests/parser/parse_and_print.cpp` |
 | `tools/query_declarations.hd` | `hdc.tools.query_declarations` | `tests/ast_query/query.cpp` |
@@ -58,6 +67,7 @@ dumps points at one function here and its namesake there.
 
 | `tools/show_sugar.hd` | `hdc.tools.show_sugar` | `tests/sugar/show.cpp` |
 | `tools/lower_sugar.hd` | `hdc.tools.lower_sugar` | `tests/lower_sugar.cpp`, here |
+| `tools/collect_types.hd` | `hdc.tools.collect_types` | `tests/collect_types.cpp`, here |
 | `tools/text.hd` | `hdc.tools.text` | none: what two of the tools share |
 
 A tool is a program of its own: a file in `tools/` with a `main`. The
@@ -102,6 +112,13 @@ skipped by name, and `lower_sugar` covers it: that one stops at the end of the
 pass, in both languages, and `tests/run.sh` compares the two on every `.hd` of
 the repository -- the tree written back, each node with where its token points,
 and what the pass marks for the phases after it, which no golden shows.
+
+`tests/type_table` prints once the expressions are typed, so it waits for them.
+Until then `collect_types` judges what a declaration **wrote**: it stops both
+compilers there and compares, on every program of the suites and on the
+bootstrap's own tools, each name with its type and its base, the clones, what a
+few names reach from each scope, and record 0018's list between the types of
+each module.
 
 So the answer to every case was written down before a line of this was, by
 the C++ phase this one has to agree with. The round trip is the parser
@@ -177,9 +194,10 @@ The string table found another:
 
 ## What is next
 
-The phases after the symbol table: the type table and the name resolver. The
-two passes that take apart a `for x in` and a `switch` need types, and come
-with them.
+The second pass of the types, what a binding was **given**: the
+`ExpressionTyper`, the `OverloadResolver` and the `ResolutionTable`, and with
+them the two passes that take apart a `for x in` and a `switch`. Then
+`tests/type_table` is their judge, and the checks follow.
 Each is judged by its own suite's goldens, the way these are. The support
 package (`docs/PENDING.md`, 2.4) enters with the first phase that needs it.
 

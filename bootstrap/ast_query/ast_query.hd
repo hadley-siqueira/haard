@@ -90,6 +90,37 @@ class AstQuery:
 
         return text_of(alias)
 
+    def get_type_body : i32
+        @declaration : i32
+
+        return find_child(declaration, AstNodeKind.TypeBody)
+
+    # what a binding, a field or a parameter is written as, and what a
+    # function gives back. 0 when none is written
+    def get_written_type : i32
+        @declaration : i32
+
+        let wrapper = find_child(declaration, AstNodeKind.BindingType)
+
+        if wrapper == 0:
+            wrapper = find_child(declaration, AstNodeKind.FunctionReturnType)
+
+        return first_child(wrapper)
+
+    def get_super_type : i32
+        @declaration : i32
+
+        return first_child(find_child(declaration, AstNodeKind.SuperType))
+
+    # what it is given: the right side, for an assignment that declares
+    def get_binding_expression : i32
+        @declaration : i32
+
+        if kind_of(declaration) == AstNodeKind.Assignment:
+            return sibling_of(first_child(declaration))
+
+        return first_child(find_child(declaration, AstNodeKind.BindingExpression))
+
     def get_members : Array<i32>
         @declaration : i32
 

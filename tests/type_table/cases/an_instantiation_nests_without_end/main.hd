@@ -1,0 +1,10 @@
+# A class whose own field asks for one deeper each time is stopped, and said so,
+# instead of being cloned until there is no memory left (record 0002).
+
+class Grow<T>:
+    next : Grow<Grow<T>*>*
+
+def main : i32
+    let endless : Grow<i32>*
+
+    return 0

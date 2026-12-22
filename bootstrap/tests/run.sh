@@ -21,6 +21,9 @@
 #   lower_sugar.cpp      build/lower_sugar         the same with no phase after
 #                                                  it, over every source of the
 #                                                  repository
+#   collect_types.cpp    build/collect_types       what each declaration wrote
+#                                                  as its type, over every
+#                                                  program of the suites
 #
 # Each suite runs from its own directory and names a case 'cases/<name>.hd',
 # or 'cases/<name>' where a case is a directory, because that is how its
@@ -59,7 +62,7 @@ if ! out=$(make -s table 2>&1); then
     exit 1
 fi
 
-if ! out=$(make -s 2>&1); then
+if ! out=$(make -s -j4 2>&1); then
     printf '%sFAIL%s  the bootstrap does not build\n' "$red" "$reset"
     printf '%s\n' "$out" | indented
     exit 1
@@ -210,6 +213,8 @@ done
 
 . "$oracle/tests/objects.sh"
 
+mapfile -t everything < <(find "$oracle/src/haard" -name '*.cpp')
+
 if ! haard_objects "$oracle" "${sources[@]}" \
         || ! g++ -std=c++20 -I"$oracle/src" -o "$build/lower_sugar" \
             tests/lower_sugar.cpp "${HAARD_OBJECTS[@]}"; then
@@ -235,6 +240,54 @@ else
     else
         printf '[  1/1] %sPASS%s  %d sources\n' "$green" "$reset" \
             "$(wc -l < "$build/sources")"
+        passed=$((passed + 1))
+    fi
+fi
+
+echo
+echo "collect_types, against the C++ phase on every program of the suites"
+
+# a case is a table, or none, and the file its 'entry' names; the bootstrap's
+# own tools are the largest programs there are, and read their manifest
+(cd "$oracle" && {
+    find tests -name entry | sort | while read -r entry; do
+        case=$(dirname "$entry")
+        table=$case/table.tbl
+
+        [ -f "$table" ] || table=-
+        echo "$table $case/$(cat "$entry")"
+    done
+
+    for tool in bootstrap/tools/*.hd; do
+        echo "bootstrap/haard.pkg $tool"
+    done
+}) > "$build/programs"
+
+if ! haard_objects "$oracle" "${everything[@]}" \
+        || ! g++ -std=c++20 -I"$oracle/src" -o "$build/collect_types" \
+            tests/collect_types.cpp "${HAARD_OBJECTS[@]}"; then
+    printf '%sFAIL%s  the C++ one does not build\n' "$red" "$reset"
+    failed=$((failed + 1))
+else
+    (cd "$oracle" && xargs "$build/collect_types" < "$build/programs") \
+        > "$build/collect_types.cpp.txt" 2>&1
+    want=$?
+    (cd "$oracle" && timeout 60 xargs "$bootstrap/build/collect_types" \
+        < "$build/programs") > "$build/collect_types.hd.txt" 2>&1
+    got=$?
+
+    # cmp first: what they print is large, and a diff of it is only wanted
+    # when there is one
+    if [ $want -ne 0 ] || [ $got -ne 0 ] || ! cmp -s \
+            "$build/collect_types.cpp.txt" "$build/collect_types.hd.txt"; then
+        printf '%sFAIL%s  the two differ (exits %d and %d)\n' "$red" "$reset" \
+            "$want" "$got"
+        diff -u "$build/collect_types.cpp.txt" "$build/collect_types.hd.txt" \
+            | head -40 | indented
+        failed=$((failed + 1))
+    else
+        printf '[  1/1] %sPASS%s  %d programs\n' "$green" "$reset" \
+            "$(wc -l < "$build/programs")"
         passed=$((passed + 1))
     fi
 fi

@@ -29,7 +29,7 @@ CXXFLAGS ?= -std=c++17 -funsigned-char -ffp-contract=off -ftrivial-auto-var-init
 # any of them rebuilds -- and hdc itself, since a new compiler is a new program
 SOURCES := $(wildcard */*.hd) $(wildcard ../std/*.hd) haard.pkg
 
-TOOLS := dump_tokens parse_and_print query_declarations find_modules build_modules check_strings collect_symbols show_sugar lower_sugar
+TOOLS := dump_tokens parse_and_print query_declarations find_modules build_modules check_strings collect_symbols show_sugar lower_sugar collect_types
 
 .PHONY: all test cpp table clean
 

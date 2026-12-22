@@ -1,0 +1,459 @@
+# hdc.type_table.type_collector -- what each declaration of a module WROTE.
+#
+# The twin of src/haard/type_table/type_collector.cpp, and the first of its two
+# passes: a field, a parameter and a signature are typed by what is written.
+# What a binding was GIVEN is the second pass, which waits for the expressions,
+# and with it the loop variables, the captures of a 'case' and the locals of a
+# closure, none of which writes a type.
+import hdc.ast.ast_node
+import hdc.ast_query.ast_query
+import hdc.compilation.compilation
+import hdc.module.module
+import hdc.symbol_table.symbol_table
+import hdc.type_table.coercion
+import hdc.type_table.type_builder
+import hdc.type_table.type_namer
+import hdc.type_table.type_table
+
+class TypeCollector:
+    compilation : Compilation*
+    builder : TypeBuilder
+    coercion : Coercion
+    namer : TypeNamer
+
+    # per module, the first candidate this pass has not seen, and whether a
+    # walk of it is under way
+    collected : Hash<i32, i32>
+    walking : Hash<i32, bool>
+
+    def init : void
+        compilation = null
+
+    def set_compilation : void
+        @program : Compilation*
+
+        compilation = program
+        builder.set_compilation(program)
+        builder.collector = this
+        coercion.set_compilation(program)
+        namer.compilation = program
+
+    # Whether there was anything new. The list grows while it is walked --
+    # building a type may clone a generic, with scopes and candidates of its
+    # own -- so a round takes what was there when it began, and the next one
+    # what that made
+    def collect : bool
+        @index : i32
+
+        let table = &compilation->modules[index]->symbols
+        let done = 0
+        let count = table->candidates.length()
+        let worked = false
+
+        if collected.has(index):
+            done = collected[index]
+
+        walking.add(index, true)
+
+        while done < count:
+            let scope = table->get_module_scope()
+
+            while scope < table->scopes.length():
+                # typed with its closure, which is where its types come from
+                if not is_in_a_closure(index, scope) and collect_scope(index, scope, done, count):
+                    worked = true
+
+                scope += 1
+
+            done = count
+            count = table->candidates.length()
+
+        collected.add(index, done)
+        walking.add(index, false)
+
+        return worked
+
+    # the candidates of one scope from 'done' up to 'count'
+    def collect_scope : bool
+        @index : i32
+        @scope : i32
+        @done : i32
+        @count : i32
+
+        let table = &compilation->modules[index]->symbols
+        let name_at = table->scopes[scope].symbols
+        let worked = false
+
+        while name_at != 0:
+            let candidate = table->symbols[name_at].candidates
+
+            while candidate != 0:
+                if candidate >= done and candidate < count:
+                    let type = type_of(index, candidate, scope)
+
+                    table->candidates[candidate].type = type
+
+                    let base = super_of(index, candidate, scope)
+
+                    table->candidates[candidate].base = base
+                    require_default_construction(index, candidate)
+                    worked = true
+
+                candidate = table->candidates[candidate].next
+
+            name_at = table->symbols[name_at].next
+
+        return worked
+
+    # The clones made in a module whose turn has passed. A walk under way
+    # re-reads the count, and so reaches them by itself
+    def catch_up : void
+        @index : i32
+
+        if not walking.has(index) or not walking[index]:
+            collect(index)
+
+    # What a caller needs of a fresh clone at once: the type it is, its
+    # methods' signatures and its members' types
+    def type_signature_now : void
+        @index : i32
+        @candidate : i32
+
+        let holder = compilation->modules[index]
+        let table = &holder->symbols
+        let found = table->candidates[candidate]
+
+        if found.type != INVALID_TYPE:
+            return
+
+        let body = table->scope_owned_by(found.ast_node)
+
+        if found.kind == SymbolKind.Function:
+            if body != 0:
+                let signature = signature_of(index, found.ast_node, body)
+
+                table->candidates[candidate].type = signature
+
+            return
+
+        if not is_a_type(found.kind):
+            return
+
+        table->candidates[candidate].type = holder->types.named(index, candidate)
+
+        # the members last, since typing one may ask for a signature here
+        let members : Array<i32>
+        let name_at = table->scopes[body].symbols
+
+        while name_at != 0:
+            let one = table->symbols[name_at].candidates
+
+            while one != 0:
+                let member = table->candidates[one]
+
+                if member.type == INVALID_TYPE:
+                    if member.kind == SymbolKind.Function:
+                        type_signature_now(index, one)
+                    elif member.kind == SymbolKind.Field or member.kind == SymbolKind.Variant:
+                        members.add(one)
+
+                one = table->candidates[one].next
+
+            name_at = table->symbols[name_at].next
+
+        for one in members:
+            let type = type_of(index, one, body)
+
+            table->candidates[one].type = type
+
+    def is_in_a_closure : bool
+        @index : i32
+        @scope : i32
+
+        let holder = compilation->modules[index]
+
+        while scope != 0:
+            if holder->ast.node(holder->symbols.scopes[scope].owner).kind == AstNodeKind.Closure:
+                return true
+
+            scope = holder->symbols.scopes[scope].parent
+
+        return false
+
+    def is_a_type : bool
+        @kind : SymbolKind
+
+        switch kind:
+            case Class:
+            case Struct:
+            case Enum:
+            case Union:
+                return true
+
+            default:
+                return false
+
+    def type_of : i32
+        @index : i32
+        @candidate : i32
+        @scope : i32
+
+        let holder = compilation->modules[index]
+        let found = holder->symbols.candidates[candidate]
+        let query : AstQuery
+
+        query.set_module(holder)
+
+        switch found.kind:
+            # its parameters are in the scope it opened, not the one it sits in
+            case Function:
+                return signature_of(index, found.ast_node, scope_of(index, found.ast_node, scope))
+
+            # the declaration, whose arguments belong to each use of it
+            case Class:
+            case Struct:
+            case Enum:
+            case Union:
+                return holder->types.named(index, candidate)
+
+            # one an instantiation bound keeps what it was bound to
+            case Generic:
+                if found.type != INVALID_TYPE:
+                    return found.type
+
+                return holder->types.generic(index, candidate)
+
+            case Variant:
+                return type_of_variant(index, found.ast_node, scope)
+
+            default:
+                return builder.build(index, scope, query.get_written_type(found.ast_node))
+
+    # One that carries nothing is one of the enum, and one that carries
+    # something is a constructor: 'Click : (i32, i32)' takes two i32
+    def type_of_variant : i32
+        @index : i32
+        @node : i32
+        @scope : i32
+
+        let holder = compilation->modules[index]
+        let whole = holder->types.named(index, holder->symbols.candidate_of(holder->symbols.scopes[scope].owner))
+        let query : AstQuery
+
+        query.set_module(holder)
+
+        let written = query.get_written_type(node)
+
+        if written == 0:
+            return whole
+
+        let signature = payload_of(index, written, scope)
+
+        for one in signature:
+            if one == INVALID_TYPE:
+                return INVALID_TYPE
+
+            # the union would hold something as big as itself
+            if one == whole:
+                holder->report(name_node_of(holder, node), "a variant cannot carry the enum it belongs to by value: write a pointer")
+                return INVALID_TYPE
+
+            # copying the enum copies what the variant holds
+            if not coercion.may_be_copied(index, one):
+                holder->report(name_node_of(holder, node), "${namer.name_of(index, one)} cannot be copied, and a variant that carries one would have to be")
+                return INVALID_TYPE
+
+        signature.add(whole)
+
+        return holder->types.function(signature)
+
+    # a tuple's elements, each an argument, or the one thing written
+    def payload_of : Array<i32>
+        @index : i32
+        @written : i32
+        @scope : i32
+
+        let holder = compilation->modules[index]
+        let carried : Array<i32>
+
+        if holder->ast.node(written).kind != AstNodeKind.TupleType:
+            carried.add(builder.build(index, scope, written))
+            return carried
+
+        let child = holder->ast.node(written).children
+
+        while child != 0:
+            carried.add(builder.build(index, scope, child))
+            child = holder->ast.node(child).sibling
+
+        return carried
+
+    # in the scope the declaration opened, where 'class Box<T>(Holder<T>)' has
+    # its own parameter in view
+    def super_of : i32
+        @index : i32
+        @candidate : i32
+        @scope : i32
+
+        let holder = compilation->modules[index]
+        let found = holder->symbols.candidates[candidate]
+        let query : AstQuery
+
+        if not is_a_type(found.kind) or found.kind == SymbolKind.Enum:
+            return INVALID_TYPE
+
+        query.set_module(holder)
+
+        return builder.build(index, scope_of(index, found.ast_node, scope), query.get_super_type(found.ast_node))
+
+    # A part that could not be built poisons the whole, and every part is built
+    # first, since building one is what reports it
+    def signature_of : i32
+        @index : i32
+        @node : i32
+        @scope : i32
+
+        let holder = compilation->modules[index]
+        let signature : Array<i32>
+        let query : AstQuery
+
+        query.set_module(holder)
+
+        for param in query.get_params(node):
+            signature.add(builder.build(index, scope, query.get_written_type(param)))
+
+        signature.add(builder.build(index, scope, query.get_written_type(node)))
+
+        for one in signature:
+            if one == INVALID_TYPE:
+                return INVALID_TYPE
+
+        return holder->types.function(signature)
+
+    # A base, a field and a binding given nothing all run an 'init' with no
+    # arguments, so the class has to have one
+    def require_default_construction : void
+        @index : i32
+        @candidate : i32
+
+        let holder = compilation->modules[index]
+        let found = holder->symbols.candidates[candidate]
+        let query : AstQuery
+        let wanted = found.type
+        let where = "none is written here"
+
+        query.set_module(holder)
+
+        switch found.kind:
+            case Class:
+            case Struct:
+            case Union:
+                wanted = found.base
+                where = "no 'init' of this class writes 'super(...)'"
+
+            case Field:
+            case Variable:
+                if query.get_binding_expression(found.ast_node) != 0:
+                    return
+
+            default:
+                return
+
+        if builds_with_nothing(index, wanted):
+            return
+
+        # a base that takes arguments is fine when every 'init' of the class
+        # hands it some (record 0053)
+        if is_a_type(found.kind) and every_init_calls_super(query, found.ast_node):
+            return
+
+        let entry = holder->types.get(wanted)
+        let name = namer.declaration_name(entry.module, entry.subject)
+
+        holder->report(name_node_of(holder, found.ast_node), "every 'init' of ${name} takes an argument, and ${where}")
+
+    def every_init_calls_super : bool
+        @query : AstQuery&
+        @declaration : i32
+
+        let written = 0
+
+        for member in query.get_members(declaration):
+            if query.kind_of(member) == AstNodeKind.Function and query.get_declaration_name(member) == String("init"):
+                written += 1
+
+                if not holds_a_super_call(query, member):
+                    return false
+
+        return written > 0
+
+    # anywhere in the body: 'super' inside an 'if' is trusted (record 0047)
+    def holds_a_super_call : bool
+        @query : AstQuery&
+        @node : i32
+
+        if query.kind_of(node) == AstNodeKind.Call and query.kind_of(query.first_child(node)) == AstNodeKind.Super:
+            return true
+
+        for child in query.get_children(node):
+            if holds_a_super_call(query, child):
+                return true
+
+        return false
+
+    # Only a class is built, and one with no 'init' is built for nothing. A
+    # parameter with a default needs no argument (record 0012)
+    def builds_with_nothing : bool
+        @index : i32
+        @type : i32
+
+        let entry = compilation->modules[index]->types.get(type)
+
+        if entry.kind != TypeKind.Named:
+            return true
+
+        let holder = compilation->modules[entry.module]
+        let has_init = false
+        let query : AstQuery
+
+        query.set_module(holder)
+
+        for member in query.get_members(holder->symbols.candidates[entry.subject].ast_node):
+            if query.get_declaration_name(member) == String("init"):
+                let needs_nothing = true
+
+                for param in query.get_params(member):
+                    if query.get_binding_expression(param) == 0:
+                        needs_nothing = false
+
+                if needs_nothing:
+                    return true
+
+                has_init = true
+
+        return not has_init
+
+    # the scope this declaration opened, or the one given when it opened none
+    def scope_of : i32
+        @index : i32
+        @node : i32
+        @otherwise : i32
+
+        let opened = compilation->modules[index]->symbols.scope_owned_by(node)
+
+        if opened == 0:
+            return otherwise
+
+        return opened
+
+    # the identifier of a declaration, which is what has a token to point at
+    def name_node_of : i32
+        @holder : Module*
+        @declaration : i32
+
+        let wrapper = holder->ast.node(declaration).children
+
+        if holder->ast.node(wrapper).kind != AstNodeKind.BindingName or holder->ast.node(wrapper).children == 0:
+            return declaration
+
+        return holder->ast.node(wrapper).children

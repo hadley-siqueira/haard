@@ -1,0 +1,15 @@
+app.main:
+    main  i32
+    a  lib.left.Side*
+    b  lib.right.Side*
+    count  i32
+  22 types interned
+lib.left:
+    Side  lib.left.Side
+    count  i32
+    left  i32
+  19 types interned
+lib.right:
+    Side  lib.right.Side
+    right  i32
+  18 types interned

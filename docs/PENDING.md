@@ -126,6 +126,14 @@ The other choice is a round of the small bugs of section 1.
     refuses**: `cells : Array<i32>` and `fixed : i32[2]` in one class give an `m_assign`
     that writes `this->fixed = other.fixed` (*invalid array assignment*), even in a program
     that never assigns one. Next to 1.4. Found 2026-12-22.
+17. **A read that fails never ends a file on the C++ path** (found by the bootstrap,
+   2026-12-22): `open_read` of a directory gives a file, `__io_read` fails, and
+   `at_end` is C's `feof`, which a failure does not set -- so `while not at_end()`
+   runs forever. The native runtime ends the file there. `feof || ferror` in the
+   emitter would fix it, and would also say that a file opened for **writing** has
+   met its end when read, which `a_file_does_only_what_it_was_opened_for` in
+   `toolchain/runtime/tests` says it has not. **Hadley's to decide.** The
+   bootstrap's `SourceFile` refuses a directory meanwhile.
 
 ## 2. Decided, not built
 
@@ -219,6 +227,10 @@ The other choice is a round of the small bugs of section 1.
    and each fails there the day its phase prints something. One of `tests/sugar`,
    `a_loop_takes_a_tuple_apart`, is skipped there (`elsewhere`) until the type phase
    takes a `for x in` apart.
+4. **The type phase is half written**: `TypeCollector` in Haard has the pass that reads
+   what a declaration wrote, and not the one that infers (`ExpressionTyper`,
+   `OverloadResolver`, `ResolutionTable`, the `for x in` and `switch` lowerers).
+   `tests/type_table` waits for it; `collect_types` compares the first pass until then.
 
 ## 7. The agenda (`docs/design/README.md`)
 

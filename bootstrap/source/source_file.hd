@@ -24,6 +24,10 @@ class SourceFile:
 
         path = where
 
+        # a directory opens, and reading it fails without ever ending
+        if is_directory(where):
+            return false
+
         let file = open_read(where)
 
         if file == null:

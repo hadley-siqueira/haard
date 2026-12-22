@@ -1,0 +1,256 @@
+# hdc.type_table.coercion -- record 0018's closed list: whether a value of one
+# type may be given where another was asked for, and how far it is.
+#
+# The twin of src/haard/type_table/coercion.cpp, where the reason of each entry
+# is written.
+import hdc.ast.ast_node
+import hdc.ast_query.ast_query
+import hdc.compilation.compilation
+import hdc.module.module
+import hdc.name_resolver.name_resolver
+import hdc.string_table.string_table
+import hdc.symbol_table.symbol_table
+import hdc.type_table.type_builder
+import hdc.type_table.type_table
+
+class Coercion:
+    compilation : Compilation*
+    builder : TypeBuilder
+
+    def init : void
+        compilation = null
+
+    def set_compilation : void
+        @program : Compilation*
+
+        compilation = program
+        builder.set_compilation(program)
+
+    def fits : bool
+        @where : i32
+        @given : i32
+        @wanted : i32
+
+        return steps(where, given, wanted) >= 0
+
+    # 0 for the same type, more the further it is, and -1 when it is not on the
+    # list
+    def steps : i32
+        @where : i32
+        @given : i32
+        @wanted : i32
+
+        if given == INVALID_TYPE or wanted == INVALID_TYPE:
+            return -1
+
+        if given == wanted:
+            return 0
+
+        let types = &compilation->modules[where]->types
+        let from = types->get(given).kind
+        let to = types->get(wanted).kind
+
+        # a pointer or a reference to something derived. A value is not here:
+        # that is C++'s slicing
+        if from == to and (from == TypeKind.Pointer or from == TypeKind.Reference or from == TypeKind.MoveReference):
+            return climb(where, types->first_argument(given), types->first_argument(wanted))
+
+        # a value where a reference to it was asked for: nothing is copied
+        if to == TypeKind.Reference and from != TypeKind.Reference:
+            let climbed = climb(where, given, types->first_argument(wanted))
+
+            if climbed >= 0:
+                return climbed
+
+        # '&&x' builds by the class's move 'init' when it has one, and
+        # otherwise reads as a 'T&', a step further
+        if from == TypeKind.MoveReference:
+            if to != TypeKind.Reference and builds_from(where, wanted, given):
+                return 1
+
+            return one_more(steps(where, types->reference(types->value_of(given)), wanted))
+
+        # reading a reference is reading what it names, and that is a copy
+        if from == TypeKind.Reference and to != TypeKind.Reference:
+            let named = types->first_argument(given)
+
+            if not may_be_copied(where, named):
+                return -1
+
+            return one_more(steps(where, named, wanted))
+
+        # C's decay, and only to the element's own type
+        if from == TypeKind.Array and to == TypeKind.Pointer:
+            if types->first_argument(given) == types->first_argument(wanted):
+                return 1
+
+            return -1
+
+        # a class with an 'init' taking one of these. By value costs less than
+        # by reference, so 'takes(String)' beside 'takes(String&)' is no tie
+        if builds_from(where, wanted, given):
+            if to == TypeKind.Reference:
+                return 2
+
+            return 1
+
+        return -1
+
+    def one_more : i32
+        @count : i32
+
+        if count < 0:
+            return -1
+
+        return count + 1
+
+    # how many bases up 'to' is from 'from', -1 when it is not above it
+    def climb : i32
+        @where : i32
+        @from : i32
+        @to : i32
+
+        let types = &compilation->modules[where]->types
+        let count = 0
+
+        while from != INVALID_TYPE:
+            if from == to:
+                return count
+
+            let entry = types->get(from)
+
+            if entry.kind != TypeKind.Named:
+                return -1
+
+            let base = compilation->modules[entry.module]->symbols.candidates[entry.subject].base
+
+            from = builder.translate(where, entry.module, base)
+            count += 1
+
+        return -1
+
+    # A class that owns something -- one with a 'destroy' -- has to say how it
+    # is copied, with an 'init' taking one of these (records 0031 and 0038)
+    def may_be_copied : bool
+        @where : i32
+        @type : i32
+
+        let entry = compilation->modules[where]->types.get(type)
+
+        if entry.kind != TypeKind.Named:
+            return true
+
+        return not declares(entry.module, entry.subject, "destroy") or declares_a_copy(entry.module, entry.subject)
+
+    # '&&x' given to a class that writes a move 'init' is not a copy
+    def is_moved : bool
+        @where : i32
+        @given : i32
+        @wanted : i32
+
+        if given == INVALID_TYPE or wanted == INVALID_TYPE:
+            return false
+
+        let types = &compilation->modules[where]->types
+
+        return types->is_a(given, TypeKind.MoveReference) and builds_from(where, types->value_of(wanted), given)
+
+    # whether the class wanted, and not a base of it, has an 'init' whose one
+    # parameter is exactly what is given
+    def builds_from : bool
+        @where : i32
+        @wanted : i32
+        @given : i32
+
+        let types = &compilation->modules[where]->types
+        let entry = types->get(types->value_of(wanted))
+
+        if entry.kind != TypeKind.Named or given == INVALID_TYPE:
+            return false
+
+        let holder = compilation->modules[entry.module]
+        let table = &holder->symbols
+        let name = String("init")
+        let interned = holder->strings.find(hash_name(name), name)
+        let body = table->scope_owned_by(table->candidates[entry.subject].ast_node)
+
+        if interned == INVALID_STRING or body == 0:
+            return false
+
+        let candidate = table->symbols[table->find(body, interned)].candidates
+
+        while candidate != 0:
+            let signature = table->candidates[candidate].type
+
+            # what it gives back is an argument too, so one parameter is two
+            if signature != INVALID_TYPE and holder->types.get(signature).argument_count == 2:
+                if builder.translate(where, entry.module, holder->types.first_argument(signature)) == given:
+                    return true
+
+            candidate = table->candidates[candidate].next
+
+        return false
+
+    # Read as it was WRITTEN and not as it was built: a clone made a moment ago
+    # may be asked before its methods have a signature
+    def declares_a_copy : bool
+        @owner : i32
+        @candidate : i32
+
+        let holder = compilation->modules[owner]
+        let declaration = holder->symbols.candidates[candidate].ast_node
+        let query : AstQuery
+
+        query.set_module(holder)
+
+        let mine = query.get_declaration_name(declaration)
+
+        for member in query.get_members(declaration):
+            let params = query.get_params(member)
+
+            if query.get_declaration_name(member) == String("init") and params.length() == 1:
+                let written = query.get_written_type(params[0])
+
+                if query.kind_of(written) == AstNodeKind.ReferenceType:
+                    written = query.first_child(written)
+
+                if query.kind_of(written) == AstNodeKind.NamedType and query.text_of(query.first_child(written)) == mine:
+                    return true
+
+        return false
+
+    # whether the class or anything above it has a member of that name
+    def declares : bool
+        @owner : i32
+        @candidate : i32
+        @name : String
+
+        # a cycle in the bases, which nothing rejects yet
+        let seen : Array<Candidacy>
+
+        while candidate != 0:
+            let holder = compilation->modules[owner]
+            let found = holder->symbols.candidates[candidate]
+            let query : AstQuery
+
+            query.set_module(holder)
+
+            for member in query.get_members(found.ast_node):
+                if query.get_declaration_name(member) == name:
+                    return true
+
+            let above = holder->types.get(found.base)
+
+            if above.kind != TypeKind.Named:
+                return false
+
+            owner = above.module
+            candidate = above.subject
+
+            for already in seen:
+                if already.module == owner and already.candidate == candidate:
+                    return false
+
+            seen.add(candidacy(owner, candidate))
+
+        return false

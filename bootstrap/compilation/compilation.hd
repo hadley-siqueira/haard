@@ -2,8 +2,9 @@
 # module it reaches.
 #
 # The twin of src/haard/compilation/, as far as the phases written in Haard
-# go: scan, parse, follow the imports, take the sugar apart, collect the symbols.
-# The types and the checks take their places in 'build' as they are written, and so does the
+# go: scan, parse, follow the imports, take the sugar apart, collect the
+# symbols, and give every declaration the type it wrote. The expressions and
+# the checks take their places in 'build' as they are written, and so does the
 # support package (docs/PENDING.md, 2.4).
 import hdc.module.module
 import hdc.scanner.scanner
@@ -14,6 +15,8 @@ import hdc.manifest.package_loader
 import hdc.string_table.string_table
 import hdc.sugar.sugar_lowerer
 import hdc.symbol_table.symbol_collector
+import hdc.symbol_table.implicit_collector
+import hdc.type_table.type_collector
 
 class Compilation:
     finder : ModuleFinder
@@ -122,6 +125,9 @@ class Compilation:
                 collect_symbols(i)
 
             i += 1
+
+        if not parsing_only:
+            collect_types()
 
         return not has_errors()
 
@@ -292,6 +298,36 @@ class Compilation:
 
         collector.set_module(modules[index])
         collector.collect()
+
+    # Round and round, because a generic is cloned into the module that wrote
+    # it, which may be one already passed. The names an assignment declares
+    # come after the types of the round, since a base's field is a name in view
+    def collect_types : void
+        let collector : TypeCollector
+        let implicit : ImplicitCollector
+        let grew = true
+
+        collector.set_compilation(this)
+        implicit.names.compilation = this
+
+        while grew:
+            grew = false
+
+            let i = 0
+
+            while i < modules.length():
+                if modules[i]->parsed and collector.collect(i):
+                    grew = true
+
+                i += 1
+
+            i = 0
+
+            while i < modules.length():
+                if modules[i]->parsed and implicit.declare(i):
+                    grew = true
+
+                i += 1
 
     def report : void
         @module : Module*

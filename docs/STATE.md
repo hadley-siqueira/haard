@@ -84,7 +84,10 @@ got the **string table and the symbol table**, judged by `tests/string_table`
 and `tests/symbol_table`, and found another, fixed: a decimal past an `int`
 made a `u32` sum 64 bits wide on the C++ path (record 0083, amended). Then the
 **sugar** (`SugarLowerer`), judged by `tests/sugar` and by the C++ pass itself
-on every `.hd` of the repository, with nothing found in `hdc`. See
+on every `.hd` of the repository, with nothing found in `hdc`. And the first
+half of the **types**: what each declaration wrote, the names a bare name
+reaches, the clones of generics and record 0018's list, compared with the C++
+phase stopped at the same point, on every program of the suites. See
 `bootstrap/README.md`.
 
 **A tuple is a struct the compiler writes**, since 2026-10-07 -- record 0067,

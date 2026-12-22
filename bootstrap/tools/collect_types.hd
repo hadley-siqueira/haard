@@ -1,0 +1,184 @@
+# hdc.tools.collect_types -- programs with every declaration given the type it
+# WROTE, and no phase after that.
+#
+# The twin of ../tests/collect_types.cpp, and its output is the same byte for
+# byte: each name with its type and its base, the clones, what a few names
+# reach from each scope, and record 0018's list between the module's types.
+#
+#   collect_types [<table.tbl, haard.pkg or -> <entry>]...
+import std.path
+import hdc.ast_query.ast_query
+import hdc.compilation.compilation
+import hdc.module.module
+import hdc.module_finder.module_finder
+import hdc.name_resolver.name_resolver
+import hdc.string_table.string_table
+import hdc.symbol_table.symbol_table
+import hdc.type_table.coercion
+import hdc.type_table.type_namer
+import hdc.type_table.type_table
+
+def main : i32
+    @args : String[]
+
+    let i = 1
+
+    while i + 1 < args.length():
+        show(args[i], args[i + 1])
+        i += 2
+
+    return 0
+
+def show : void
+    @table : String
+    @entry : String
+
+    let program : Compilation
+    let found = true
+
+    println("=== ${entry}")
+
+    if extension(table) == String(".pkg"):
+        found = program.set_package(table)
+    elif table != String("-"):
+        found = program.set_roots(table)
+
+    # a table with no root for the file has nothing to say here
+    if found and table != String("-"):
+        found = program.finder.root_of_file(entry) != INVALID_ROOT
+
+    if not found:
+        println("no program")
+        return
+
+    program.build(entry)
+
+    let i = 0
+
+    while i < program.modules.length():
+        if program.modules[i]->parsed:
+            println("module ${i}")
+            print_names(&program, i)
+            print_reach(&program, i)
+            print_coercions(&program, i)
+
+        i += 1
+
+    print(program.text_of_diagnostics())
+
+def print_names : void
+    @program : Compilation*
+    @index : i32
+
+    let module = program->modules[index]
+    let table = &module->symbols
+    let namer : TypeNamer
+    let scope = 1
+
+    namer.compilation = program
+
+    while scope < table->scopes.length():
+        let at = table->scopes[scope].symbols
+
+        while at != 0:
+            let one = table->symbols[at].candidates
+
+            while one != 0:
+                let found = table->candidates[one]
+
+                println("  ${scope} ${module->strings.get_text(table->symbols[at].name)} #${one} : ${found.type} ${namer.name_of(index, found.type)} (${found.base} ${namer.name_of(index, found.base)})")
+                one = found.next
+
+            at = table->symbols[at].next
+
+        scope += 1
+
+    for made in module->instantiations:
+        println("  ${made.origin} made ${made.made}")
+
+    println("  ${module->types.get_count()} types")
+
+def print_found : void
+    @how : char*
+    @scope : i32
+    @name : i32
+    @found : Array<Candidacy>
+
+    if found.is_empty():
+        return
+
+    let line = "  ${how} ${scope} ${name}:"
+
+    for one in found:
+        line.append(" ${one.module}.${one.candidate}")
+
+    println(line)
+
+# a few of the module's names from each of its scopes, spread by a stride
+def print_reach : void
+    @program : Compilation*
+    @index : i32
+
+    let module = program->modules[index]
+    let count = module->strings.get_count()
+    let names : NameResolver
+    let scope = 1
+
+    names.compilation = program
+
+    while count > 0 and scope < module->symbols.scopes.length():
+        let step = 0
+
+        while step < 6:
+            let name = (scope * 7 + step * 13) % count
+            let text = module->strings.get_text(name)
+
+            print_found("bare", scope, name, names.resolve(index, scope, text))
+            print_found("here", scope, name, names.resolve_in_module(index, scope, text))
+            step += 1
+
+        scope += 1
+
+    for dependency in module->dependencies:
+        let name = 0
+
+        while dependency.alias != INVALID_STRING and name < count:
+            print_found("alias", dependency.alias, name, names.resolve_qualified(index, module->strings.get_text(dependency.alias), module->strings.get_text(name)))
+            name += 1
+
+# record 0018's list between the module's own types, and to and from a few of
+# the builtins
+def print_coercions : void
+    @program : Compilation*
+    @index : i32
+
+    let types = &program->modules[index]->types
+    let count = types->get_count()
+    let coercion : Coercion
+    let given = 13
+
+    coercion.set_compilation(program)
+
+    if count > 60:
+        count = 60
+
+    while given < count:
+        let wanted = 13
+
+        while wanted < count:
+            let steps = coercion.steps(index, given, wanted)
+
+            if steps > 0:
+                println("  ${given} -> ${wanted} in ${steps}")
+
+            if coercion.is_moved(index, given, wanted):
+                println("  ${given} moves to ${wanted}")
+
+            wanted += 1
+
+        if not coercion.may_be_copied(index, given):
+            println("  ${given} is not copied")
+
+        given += 1
+
+    println("  ${types->get_count()} types")

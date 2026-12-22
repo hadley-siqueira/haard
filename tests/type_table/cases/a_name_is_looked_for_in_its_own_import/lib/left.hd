@@ -1,0 +1,5 @@
+class Side:
+    left : i32
+
+def count : i32
+    return 1

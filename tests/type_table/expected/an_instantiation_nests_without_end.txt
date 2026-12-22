@@ -1,0 +1,124 @@
+<unnamed>:
+    Grow  Grow
+    main  i32
+    Grow  Grow<Grow<T>*>
+    Grow  Grow<Grow<Grow<T>*>*>
+    Grow  Grow<Grow<Grow<Grow<T>*>*>*>
+    Grow  Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>
+    Grow  Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>
+    Grow  Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>
+    Grow  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>
+    Grow  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*>
+    Grow  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*>*>
+    Grow  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*>*>*>
+    Grow  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*>*>*>*>
+    Grow  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*>*>*>*>*>
+    Grow  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*>*>*>*>*>*>
+    Grow  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*>*>*>*>*>*>*>
+    Grow  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*>*>*>*>*>*>*>*>
+    Grow  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*>*>*>*>*>*>*>*>*>
+    Grow  Grow<i32>
+    Grow  Grow<Grow<i32>*>
+    Grow  Grow<Grow<Grow<i32>*>*>
+    Grow  Grow<Grow<Grow<Grow<i32>*>*>*>
+    Grow  Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>
+    Grow  Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>
+    Grow  Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>
+    Grow  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*>
+    Grow  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*>*>
+    Grow  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*>*>*>
+    Grow  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*>*>*>*>
+    Grow  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*>*>*>*>*>
+    Grow  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*>*>*>*>*>*>
+    Grow  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*>*>*>*>*>*>*>
+    Grow  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*>*>*>*>*>*>*>*>
+    Grow  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*>*>*>*>*>*>*>*>*>
+    T  T
+    next  Grow<Grow<T>*>*
+    endless  Grow<i32>*
+    T  Grow<T>*
+    next  Grow<Grow<Grow<T>*>*>*
+    T  Grow<Grow<T>*>*
+    next  Grow<Grow<Grow<Grow<T>*>*>*>*
+    T  Grow<Grow<Grow<T>*>*>*
+    next  Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*
+    T  Grow<Grow<Grow<Grow<T>*>*>*>*
+    next  Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*
+    T  Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*
+    next  Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*
+    T  Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*
+    next  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*
+    T  Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*
+    next  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*>*
+    T  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*
+    next  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*>*>*
+    T  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*>*
+    next  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*>*>*>*
+    T  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*>*>*
+    next  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*>*>*>*>*
+    T  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*>*>*>*
+    next  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*>*>*>*>*>*
+    T  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*>*>*>*>*
+    next  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*>*>*>*>*>*>*
+    T  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*>*>*>*>*>*
+    next  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*>*>*>*>*>*>*>*
+    T  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*>*>*>*>*>*>*
+    next  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*>*>*>*>*>*>*>*>*
+    T  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*>*>*>*>*>*>*>*
+    next  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*>*>*>*>*>*>*>*>*>*
+    T  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<T>*>*>*>*>*>*>*>*>*>*>*>*>*>*>*>*
+    next  <none>
+    T  i32
+    next  Grow<Grow<i32>*>*
+    T  Grow<i32>*
+    next  Grow<Grow<Grow<i32>*>*>*
+    T  Grow<Grow<i32>*>*
+    next  Grow<Grow<Grow<Grow<i32>*>*>*>*
+    T  Grow<Grow<Grow<i32>*>*>*
+    next  Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*
+    T  Grow<Grow<Grow<Grow<i32>*>*>*>*
+    next  Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*
+    T  Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*
+    next  Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*
+    T  Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*
+    next  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*>*
+    T  Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*
+    next  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*>*>*
+    T  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*>*
+    next  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*>*>*>*
+    T  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*>*>*
+    next  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*>*>*>*>*
+    T  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*>*>*>*
+    next  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*>*>*>*>*>*
+    T  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*>*>*>*>*
+    next  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*>*>*>*>*>*>*
+    T  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*>*>*>*>*>*
+    next  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*>*>*>*>*>*>*>*
+    T  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*>*>*>*>*>*>*
+    next  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*>*>*>*>*>*>*>*>*
+    T  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*>*>*>*>*>*>*>*
+    next  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*>*>*>*>*>*>*>*>*>*
+    T  Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<Grow<i32>*>*>*>*>*>*>*>*>*>*>*>*>*>*>*
+    next  <none>
+  86 types interned
+diagnostics:
+error: this instantiation nests more than 16 deep
+ --> main.hd:5:12
+  |
+5 |     next : Grow<Grow<T>*>*
+  |            ^^^^
+error: this instantiation nests more than 16 deep
+ --> main.hd:5:12
+  |
+5 |     next : Grow<Grow<T>*>*
+  |            ^^^^
+error: this instantiation nests more than 16 deep
+ --> main.hd:5:12
+  |
+5 |     next : Grow<Grow<T>*>*
+  |            ^^^^
+error: this instantiation nests more than 16 deep
+ --> main.hd:5:12
+  |
+5 |     next : Grow<Grow<T>*>*
+  |            ^^^^

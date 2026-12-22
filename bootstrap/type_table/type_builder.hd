@@ -1,0 +1,369 @@
+# hdc.type_table.type_builder -- a type as it is written, made into an entry of
+# its module's TypeTable.
+#
+# The twin of src/haard/type_table/type_builder.cpp. The C++ one keeps the
+# module it is reading in members and puts them back when an instantiation
+# re-enters it; here the module goes down as an argument and nothing has to be
+# put back.
+import hdc.token.token
+import hdc.ast.ast_node
+import hdc.ast_query.ast_query
+import hdc.compilation.compilation
+import hdc.module.module
+import hdc.name_resolver.name_resolver
+import hdc.symbol_table.symbol_table
+import hdc.type_table.instantiator
+import hdc.type_table.type_collector
+import hdc.type_table.type_table
+
+class TypeBuilder:
+    compilation : Compilation*
+    resolver : NameResolver
+    instantiator : Instantiator
+
+    # who types a fresh clone before anything asks it a question. Null outside
+    # the type phase
+    collector : TypeCollector*
+
+    def init : void
+        compilation = null
+        collector = null
+
+    def set_compilation : void
+        @program : Compilation*
+
+        compilation = program
+        resolver.compilation = program
+        instantiator.compilation = program
+
+    # The type this node names, seen from this scope of this module. A part
+    # that cannot be built poisons what holds it, and is asked about before
+    # anything is interned: the table holds no pointer to nothing
+    def build : i32
+        @index : i32
+        @scope : i32
+        @node : i32
+
+        if node == 0:
+            return INVALID_TYPE
+
+        let holder = compilation->modules[index]
+        let table = &holder->types
+        let written = holder->ast.node(node)
+        let first = written.children
+
+        switch written.kind:
+            case BuiltinType:
+                return table->builtin(builtin_of(holder->token(written.token).kind))
+
+            case PointerType:
+            case ReferenceType:
+            case MoveReferenceType:
+            case ArrayType:
+                let inner = build(index, scope, first)
+
+                if inner == INVALID_TYPE:
+                    return INVALID_TYPE
+
+                if written.kind == AstNodeKind.PointerType:
+                    return table->pointer(inner)
+
+                if written.kind == AstNodeKind.ReferenceType:
+                    return table->reference(inner)
+
+                if written.kind == AstNodeKind.MoveReferenceType:
+                    return table->move_reference(inner)
+
+                return table->array(inner, length_of(holder, holder->ast.node(first).sibling))
+
+            # there is no tuple of one, so '(T)' is T in brackets
+            case TupleType:
+                let elements : Array<i32>
+
+                if not build_all(index, scope, first, elements):
+                    return INVALID_TYPE
+
+                if elements.length() == 1:
+                    return elements[0]
+
+                return table->tuple(elements)
+
+            # 'A -> B -> C' takes an A and a B. '(A, B) -> C' is the same
+            # function (record 0058): a bracketed list in front of the first
+            # arrow is the parameters written together
+            case FunctionType:
+                let signature : Array<i32>
+                let rest = first
+
+                if holder->ast.node(first).kind == AstNodeKind.TupleType and holder->ast.node(first).sibling != 0:
+                    if not build_all(index, scope, holder->ast.node(first).children, signature):
+                        return INVALID_TYPE
+
+                    rest = holder->ast.node(first).sibling
+
+                if not build_all(index, scope, rest, signature):
+                    return INVALID_TYPE
+
+                return table->function(signature)
+
+            case NamedType:
+                return build_written_name(index, scope, first, holder->ast.node(first).sibling)
+
+            default:
+                return INVALID_TYPE
+
+    # this node and those after it, false when one could not be built
+    def build_all : bool
+        @index : i32
+        @scope : i32
+        @node : i32
+        @built : Array<i32>&
+
+        while node != 0:
+            let type = build(index, scope, node)
+
+            if type == INVALID_TYPE:
+                return false
+
+            built.add(type)
+            node = compilation->modules[index]->ast.node(node).sibling
+
+        return true
+
+    # The same type in another module's table (record 0016). What a named type
+    # points at is the compilation's, so only the arguments are translated
+    def translate : i32
+        @into : i32
+        @from : i32
+        @type : i32
+
+        if into == from or type == INVALID_TYPE:
+            return type
+
+        let source = &compilation->modules[from]->types
+        let entry = source->get(type)
+
+        if entry.kind == TypeKind.Builtin:
+            return type
+
+        let arguments = translate_all(into, from, source->get_arguments(type))
+
+        return compilation->modules[into]->types.intern(entry.kind, entry.subject, entry.module, arguments)
+
+    def translate_all : Array<i32>
+        @into : i32
+        @from : i32
+        @types : Array<i32>
+
+        let translated : Array<i32>
+
+        for type in types:
+            translated.add(translate(into, from, type))
+
+        return translated
+
+    # a name and its type arguments, which a type and a construction such as
+    # 'String("abc")' write the same way (record 0045)
+    def build_written_name : i32
+        @index : i32
+        @scope : i32
+        @name : i32
+        @arguments : i32
+
+        let holder = compilation->modules[index]
+        let query : AstQuery
+
+        query.set_module(holder)
+
+        # The identifier, and never the node that holds it: a composite has no
+        # token, so a caret there would point at the first word of the file
+        let at = name
+        let found : Array<Candidacy>
+
+        if query.kind_of(name) == AstNodeKind.Scope:
+            let alias = query.first_child(name)
+
+            at = query.sibling_of(alias)
+
+            if at == 0:
+                at = alias
+                found = resolver.resolve_at_module(index, query.text_of(at))
+            else:
+                found = resolver.resolve_qualified(index, query.text_of(alias), query.text_of(at))
+        else:
+            found = resolver.resolve(index, scope, query.text_of(name))
+
+        let chosen = type_symbol(found)
+
+        if chosen.candidate == 0:
+            return INVALID_TYPE
+
+        let owner = chosen.module
+        let candidate = compilation->modules[owner]->symbols.candidates[chosen.candidate]
+
+        # inside a clone the parameter's candidate holds the type it was bound
+        # to, and anywhere else the parameter itself
+        if candidate.kind == SymbolKind.Generic:
+            if candidate.type != INVALID_TYPE:
+                return translate(index, owner, candidate.type)
+
+            return holder->types.generic(owner, chosen.candidate)
+
+        let built : Array<i32>
+
+        if not build_all(index, scope, query.first_child(arguments), built):
+            return INVALID_TYPE
+
+        # asked of the DECLARATION too, so that a bare 'Pair' is an arity error
+        # and not a class whose fields nothing bound
+        query.set_module(compilation->modules[owner])
+
+        if built.is_empty() and query.get_generic_parameters(candidate.ast_node).is_empty():
+            return holder->types.named(owner, chosen.candidate)
+
+        # A generic naming itself with its own parameter, 'Array<T>&' inside
+        # Array: nothing is bound yet, so it is the declaration written down
+        # and not an instantiation of it
+        for argument in built:
+            if holder->types.is_a(argument, TypeKind.Generic):
+                return holder->types.named(owner, chosen.candidate, built)
+
+        let made = instantiate_written(index, at, owner, chosen.candidate, built)
+
+        if made == 0:
+            return INVALID_TYPE
+
+        return holder->types.named(owner, made)
+
+    # The clone of a declaration for these arguments, which are in the caller's
+    # table, and 0 when there is none. It is typed now: the sweep may already
+    # have passed the module it was made in
+    def instantiate_written : i32
+        @index : i32
+        @at : i32
+        @owner : i32
+        @candidate : i32
+        @arguments : Array<i32>&
+
+        for argument in arguments:
+            if argument == INVALID_TYPE:
+                return 0
+
+        let made = instantiator.instantiate(index, at, owner, candidate, translate_all(owner, index, arguments))
+
+        if made != 0 and collector != null:
+            collector->type_signature_now(owner, made)
+            collector->catch_up(owner)
+
+        return made
+
+    # a generic the source never wrote: 'Array<i32>' for a '[1, 2, 3]'
+    def build_generic : i32
+        @index : i32
+        @scope : i32
+        @at : i32
+        @name : String
+        @arguments : Array<i32>&
+
+        let chosen = type_symbol(resolver.resolve(index, scope, name))
+
+        if chosen.candidate == 0:
+            return INVALID_TYPE
+
+        let made = instantiate_written(index, at, chosen.module, chosen.candidate, arguments)
+
+        if made == 0:
+            return INVALID_TYPE
+
+        return compilation->modules[index]->types.named(chosen.module, made)
+
+    # the first of these that is a type and not an overload, 0 when none is
+    def type_symbol : Candidacy
+        @found : Array<Candidacy>
+
+        for one in found:
+            switch compilation->modules[one.module]->symbols.candidates[one.candidate].kind:
+                case Class:
+                case Struct:
+                case Enum:
+                case Union:
+                case Generic:
+                    return one
+
+                default:
+                    pass
+
+        return candidacy(0, 0)
+
+    # Only a written number can be read: 'T[N]' needs constant evaluation,
+    # which does not exist
+    def length_of : i32
+        @holder : Module*
+        @node : i32
+
+        if node == 0 or holder->ast.node(node).kind != AstNodeKind.IntegerLiteral:
+            return NO_LENGTH
+
+        let text = holder->token_value(holder->ast.node(node).token)
+        let value : u32 = 0
+        let i = 0
+
+        while i < text.length():
+            if text[i] >= '0' and text[i] <= '9':
+                value = value * 10 + (text[i] as u32) - ('0' as u32)
+
+            i += 1
+
+        return value as i32
+
+def builtin_of : i32
+    @kind : TokenKind
+
+    switch kind:
+        case U8:
+            return BUILTIN_U8
+
+        case U16:
+            return BUILTIN_U16
+
+        case U32:
+            return BUILTIN_U32
+
+        case U64:
+            return BUILTIN_U64
+
+        case I8:
+            return BUILTIN_I8
+
+        case I16:
+            return BUILTIN_I16
+
+        case I32:
+            return BUILTIN_I32
+
+        case I64:
+            return BUILTIN_I64
+
+        case Isize:
+            return BUILTIN_ISIZE
+
+        case Usize:
+            return BUILTIN_USIZE
+
+        case F32:
+            return BUILTIN_F32
+
+        case F64:
+            return BUILTIN_F64
+
+        case Bool:
+            return BUILTIN_BOOL
+
+        case Char:
+            return BUILTIN_CHAR
+
+        case Symbol:
+            return BUILTIN_SYMBOL
+
+        default:
+            return BUILTIN_VOID

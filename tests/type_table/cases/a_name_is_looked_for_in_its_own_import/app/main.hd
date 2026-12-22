@@ -1,0 +1,15 @@
+# An alias reaches its own import and no other (record 0008), so 'r::Side' is
+# the one in lib.right though lib.left declares a Side too, and comes first. And
+# an assignment asks only this module whether its name is taken: 'count' is a
+# function of an import, and the local is declared in front of it, as a written
+# 'let' would be (record 0027).
+import lib.left as l
+import lib.right as r
+
+def main : i32
+    let a : l::Side*
+    let b : r::Side*
+
+    count = 2
+
+    return count

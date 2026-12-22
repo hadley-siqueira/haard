@@ -1,0 +1,335 @@
+# hdc.type_table.type_table -- the types of one module, each written once
+# (record 0016), so that two types of one module are compared as two indices.
+#
+# The twin of src/haard/type_table/type_table.cpp. A type's arguments are a
+# run of a pool and not a chain through the types, since the same type may be
+# an argument of several. Index 0 is 'no type'.
+
+const INVALID_TYPE : i32 = 0
+
+# an array written with no length: 'T[]', which is not 'T[0]'
+const NO_LENGTH : i32 = -1
+
+# The builtins, in the order they are seeded: each has the same index in every
+# module, and so crosses from one to another untranslated. Numbers and not an
+# enum, because they are kept as a type's subject and compared by position
+const BUILTIN_U8 : i32 = 0
+const BUILTIN_U16 : i32 = 1
+const BUILTIN_U32 : i32 = 2
+const BUILTIN_U64 : i32 = 3
+const BUILTIN_I8 : i32 = 4
+const BUILTIN_I16 : i32 = 5
+const BUILTIN_I32 : i32 = 6
+const BUILTIN_I64 : i32 = 7
+const BUILTIN_ISIZE : i32 = 8
+const BUILTIN_USIZE : i32 = 9
+const BUILTIN_F32 : i32 = 10
+const BUILTIN_F64 : i32 = 11
+const BUILTIN_BOOL : i32 = 12
+const BUILTIN_VOID : i32 = 13
+const BUILTIN_CHAR : i32 = 14
+const BUILTIN_SYMBOL : i32 = 15
+const BUILTIN_COUNT : i32 = 16
+
+enum TypeKind:
+    None
+    Builtin
+    Named
+    Generic
+    Pointer
+    Reference
+
+    # 'T&&', a kind of its own and never a reference to a reference
+    MoveReference
+    Array
+    Tuple
+    Function
+
+struct Type:
+    kind : TypeKind
+
+    # the builtin's number, the CANDIDATE of a named or generic type -- a
+    # symbol may hold several declarations and a type means one -- or an
+    # array's length
+    subject : i32
+
+    # which module 'subject' belongs to, for a named or a generic type
+    module : i32
+
+    first_argument : i32
+    argument_count : i32
+
+    # the next type of the same hash, 0 at the last
+    next : i32
+
+class TypeTable:
+    types : Array<Type>
+    pool : Array<i32>
+
+    # a hash to the last type interned with it
+    by_hash : Hash<i32, i32>
+
+    def init : void
+        let nothing : Array<i32>
+        let which = 0
+
+        push(TypeKind.None, 0, 0, nothing, 0)
+
+        while which < BUILTIN_COUNT:
+            intern(TypeKind.Builtin, which, 0, nothing)
+            which += 1
+
+    def builtin : i32
+        @which : i32
+
+        return which + 1
+
+    def pointer : i32
+        @type : i32
+
+        return intern(TypeKind.Pointer, 0, 0, [type])
+
+    def reference : i32
+        @type : i32
+
+        return intern(TypeKind.Reference, 0, 0, [type])
+
+    def move_reference : i32
+        @type : i32
+
+        return intern(TypeKind.MoveReference, 0, 0, [type])
+
+    def array : i32
+        @type : i32
+        @length : i32
+
+        return intern(TypeKind.Array, length, 0, [type])
+
+    def tuple : i32
+        @elements : Array<i32>&
+
+        return intern(TypeKind.Tuple, 0, 0, elements)
+
+    # what it takes and then what it gives back, which is always the last
+    def function : i32
+        @signature : Array<i32>&
+
+        return intern(TypeKind.Function, 0, 0, signature)
+
+    def named : i32
+        @owner : i32
+        @candidate : i32
+        @arguments : Array<i32>&
+
+        return intern(TypeKind.Named, candidate, owner, arguments)
+
+    # the same with no arguments, which is what most named types are
+    def named : i32
+        @owner : i32
+        @candidate : i32
+
+        let nothing : Array<i32>
+
+        return intern(TypeKind.Named, candidate, owner, nothing)
+
+    def generic : i32
+        @owner : i32
+        @candidate : i32
+
+        let nothing : Array<i32>
+
+        return intern(TypeKind.Generic, candidate, owner, nothing)
+
+    # What a reference names, and the type itself when it is not one: a
+    # reference IS the thing it names (record 0035)
+    def value_of : i32
+        @index : i32
+
+        if is_a(index, TypeKind.Reference) or is_a(index, TypeKind.MoveReference):
+            return first_argument(index)
+
+        return index
+
+    # a copy, which stays good while the table grows
+    def get : Type
+        @index : i32
+
+        return types[index]
+
+    def is_a : bool
+        @index : i32
+        @kind : TypeKind
+
+        return types[index].kind == kind
+
+    def first_argument : i32
+        @index : i32
+
+        return pool[types[index].first_argument]
+
+    def get_arguments : Array<i32>
+        @index : i32
+
+        let arguments : Array<i32>
+        let i = 0
+
+        while i < types[index].argument_count:
+            arguments.add(pool[types[index].first_argument + i])
+            i += 1
+
+        return arguments
+
+    def get_count : i32
+        return types.length()
+
+    # the hash only groups what 'same' compares, and is written nowhere
+    def intern : i32
+        @kind : TypeKind
+        @subject : i32
+        @owner : i32
+        @arguments : Array<i32>&
+
+        let hash = mix(mix(mix(0x811c9dc5, rank_of(kind)), subject), owner)
+
+        for argument in arguments:
+            hash = mix(hash, argument)
+
+        let key = hash as i32
+        let first = 0
+
+        if by_hash.has(key):
+            first = by_hash[key]
+
+        let index = first
+
+        while index != 0 and not same(index, kind, subject, owner, arguments):
+            index = types[index].next
+
+        if index != 0:
+            return index
+
+        by_hash.add(key, types.length())
+
+        return push(kind, subject, owner, arguments, first)
+
+    def push : i32
+        @kind : TypeKind
+        @subject : i32
+        @owner : i32
+        @arguments : Array<i32>&
+        @next : i32
+
+        let made : Type
+
+        made.kind = kind
+        made.subject = subject
+        made.module = owner
+        made.first_argument = pool.length()
+        made.argument_count = arguments.length()
+        made.next = next
+
+        for argument in arguments:
+            pool.add(argument)
+
+        types.add(made)
+
+        return types.length() - 1
+
+    def same : bool
+        @index : i32
+        @kind : TypeKind
+        @subject : i32
+        @owner : i32
+        @arguments : Array<i32>&
+
+        let entry = types[index]
+
+        if entry.kind != kind or entry.subject != subject or entry.module != owner:
+            return false
+
+        if entry.argument_count != arguments.length():
+            return false
+
+        let i = 0
+
+        while i < arguments.length():
+            if pool[entry.first_argument + i] != arguments[i]:
+                return false
+
+            i += 1
+
+        return true
+
+def mix : u32
+    @hash : u32
+    @value : i32
+
+    return (hash ^ (value as u32)) * 0x01000193
+
+# the kinds that hold the same single argument have to hash apart
+def rank_of : i32
+    @kind : TypeKind
+
+    switch kind:
+        case Builtin:
+            return 1
+
+        case Named:
+            return 2
+
+        case Generic:
+            return 3
+
+        case Pointer:
+            return 4
+
+        case Reference:
+            return 5
+
+        case MoveReference:
+            return 6
+
+        case Array:
+            return 7
+
+        case Tuple:
+            return 8
+
+        case Function:
+            return 9
+
+        default:
+            return 0
+
+# whether a builtin holds a whole number, 'char' not being one
+def is_a_whole_number : bool
+    @which : i32
+
+    return which <= BUILTIN_USIZE
+
+def is_signed : bool
+    @which : i32
+
+    return which >= BUILTIN_I8 and which <= BUILTIN_ISIZE
+
+# how many bits a whole number or a char has
+def bits_of : i32
+    @which : i32
+
+    if which == BUILTIN_U8 or which == BUILTIN_I8 or which == BUILTIN_CHAR:
+        return 8
+
+    if which == BUILTIN_U16 or which == BUILTIN_I16:
+        return 16
+
+    if which == BUILTIN_U32 or which == BUILTIN_I32:
+        return 32
+
+    return 64
+
+def builtin_name : char*
+    @which : i32
+
+    let names : char*[16] = {"u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "isize", "usize", "f32", "f64", "bool", "void", "char", "symbol"}
+
+    return names[which]

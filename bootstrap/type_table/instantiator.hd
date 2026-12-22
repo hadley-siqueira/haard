@@ -1,0 +1,164 @@
+# hdc.type_table.instantiator -- a generic written with arguments, made into a
+# declaration of its own (record 0002).
+#
+# The twin of src/haard/type_table/instantiator.cpp. The clone lives in the
+# module that DECLARED the generic, so a name in its body means what it meant
+# there, and under a name no source can write.
+import hdc.ast.ast_builder
+import hdc.ast_query.ast_query
+import hdc.compilation.compilation
+import hdc.module.module
+import hdc.symbol_table.symbol_table
+import hdc.symbol_table.symbol_collector
+import hdc.type_table.type_table
+
+# deeper than anyone writes by hand, and soon enough for a mistake
+const NESTING_LIMIT : i32 = 16
+
+class Instantiator:
+    compilation : Compilation*
+
+    def init : void
+        compilation = null
+
+    # The clone's candidate, made or found, and 0 when it was refused. The
+    # arguments are in the owner's table; 'node' is what a diagnostic in the
+    # caller points at
+    def instantiate : i32
+        @caller : i32
+        @node : i32
+        @owner : i32
+        @candidate : i32
+        @arguments : Array<i32>&
+
+        let host = compilation->modules[owner]
+        let table = &host->symbols
+        let declaration = table->candidates[candidate].ast_node
+        let query : AstQuery
+
+        query.set_module(host)
+
+        let name = query.get_declaration_name(declaration)
+        let count = query.get_generic_parameters(declaration).length()
+
+        if count != arguments.length():
+            report(caller, node, wrong_count(name, count, arguments.length()))
+            return 0
+
+        for argument in arguments:
+            if depth_of(owner, argument) >= NESTING_LIMIT:
+                report(caller, node, "this instantiation nests more than ${NESTING_LIMIT} deep")
+                return 0
+
+        # before anything is built, which is what stops 'class Node<T>' with a
+        # 'next : Node<T>*'
+        let already = host->find_instantiation(candidate, arguments)
+
+        if already != 0:
+            return already
+
+        # A method goes beside the one it was cloned from, in the body of its
+        # class (record 0055), and anything else at the root
+        let into = host->ast.root
+        let where = table->get_module_scope()
+        let inside = table->scope_owned_by(declaration)
+        let around = table->scopes[inside].parent
+        let body = query.get_type_body(table->scopes[around].owner)
+
+        if body != 0:
+            into = body
+            where = around
+
+        for argument in arguments:
+            name.append("#${argument}")
+
+        let builder : AstBuilder
+        let collector : SymbolCollector
+
+        builder.set_ast(&host->ast)
+
+        let copy = builder.clone(declaration)
+
+        builder.add_child(into, 0, copy)
+        collector.set_module(host)
+        collector.collect_declaration(where, copy, name)
+
+        let made = table->candidate_of(copy)
+
+        if made == 0:
+            return 0
+
+        # before the parameters are bound, so a body reaching this same
+        # instantiation finds it
+        host->add_instantiation(candidate, made, arguments)
+
+        # and this is the whole of the substitution: inside the clone the
+        # parameter is not a stand-in for the type, it is that type
+        let i = 0
+
+        for parameter in query.get_generic_parameters(copy):
+            let bound = table->candidate_of(parameter)
+
+            if bound != 0:
+                table->candidates[bound].type = arguments[i]
+
+            i += 1
+
+        return made
+
+    # A clone is flat -- it IS a class -- so its nesting is read off the record
+    # that made it and not off its type
+    def depth_of : i32
+        @owner : i32
+        @type : i32
+
+        let types = &compilation->modules[owner]->types
+        let entry = types->get(type)
+
+        if entry.kind != TypeKind.Named:
+            return deepest_of(owner, types->get_arguments(type))
+
+        let declaring = compilation->modules[entry.module]
+        let made = declaring->instantiation_of(entry.subject)
+
+        if made < 0:
+            return 0
+
+        return deepest_of(entry.module, declaring->instantiations[made].arguments) + 1
+
+    def deepest_of : i32
+        @owner : i32
+        @arguments : Array<i32>
+
+        let deepest = 0
+
+        for argument in arguments:
+            let depth = depth_of(owner, argument)
+
+            if depth > deepest:
+                deepest = depth
+
+        return deepest
+
+    def wrong_count : String
+        @name : String
+        @takes : i32
+        @written : i32
+
+        let plural = "s"
+        let were = "were"
+
+        if takes == 1:
+            plural = ""
+
+        if written == 1:
+            were = "was"
+
+        return "'${name}' takes ${takes} type argument${plural}, and ${written} ${were} written"
+
+    def report : void
+        @caller : i32
+        @node : i32
+        @message : String
+
+        compilation->modules[caller]->report(node, message)
