@@ -245,3 +245,12 @@ into a binding before any of those is reached, so what arrives is a name and
 not a literal. A string literal is not hoisted, which is why it could move
 today. Whether the hoist should learn about the type it is being given to is
 open.
+
+## Amended 2026-12-22: a literal holds copies
+
+`[x]` and `{x, x}`, with `x` the variable of a `for x in` or a `T&`, took the
+element's type as it was: an `Array<T&>`, which nothing takes, or an array of
+references, which C++ does not have. What a literal holds is a copy of each
+element, as record 0067 already says of a tuple, unless the type asked for
+writes the reference. Found by the bootstrap's overload resolver. Case
+`tests/emitter/cases/a_literal_holds_copies`.

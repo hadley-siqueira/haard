@@ -4693,13 +4693,11 @@ IrValueId FunctionLowerer::place_of_index(u32 node) {
     // element that is a reference holds the address of what it names
     if (kind == TYPE_TUPLE) {
         TypeTable* types = module->get_types();
-        u32 position = 0;
+        u64 written = 0;
 
-        for (char digit : text_of(which)) {
-            if (digit >= '0' && digit <= '9') {
-                position = position * 10 + (u32) (digit - '0');
-            }
-        }
+        integer_value(text_of(which), written);
+
+        u32 position = (u32) written;
 
         IrTypeId tuple = struct_of(type);
         IrValueId object = reference_to(base);

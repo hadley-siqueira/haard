@@ -1,0 +1,17 @@
+<unnamed>:
+    whole  usize -> i32
+    signed  isize -> bool
+    main  i32
+    n  usize
+    n  isize
+    a  i32
+    b  i32
+    c  bool
+    d  <none>
+  20 types interned
+diagnostics:
+error: no 'signed' takes these arguments
+  --> main.hd:17:13
+   |
+17 |     let d = signed(9223372036854775808)
+   |             ^^^^^^

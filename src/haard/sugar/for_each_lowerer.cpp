@@ -21,15 +21,37 @@ void ForEachLowerer::set_collector(TypeCollector* collector) {
     typer.set_collector(collector);
 }
 
+// The sequence may instantiate a generic whose body has a loop of its own,
+// which is lowered here and in another module before this one is done
 u32 ForEachLowerer::lower(u32 index, u32 scope, u32 for_each, u32& written) {
+    u32 held_index = this->index;
+    u32 held_like = like;
+    bool nested = module != nullptr;
+
+    enter(index);
+
+    u32 binding = lower_here(scope, for_each, written);
+
+    if (nested) {
+        enter(held_index);
+        like = held_like;
+    }
+
+    return binding;
+}
+
+void ForEachLowerer::enter(u32 index) {
     this->index = index;
     module = compilation->get_module(index);
-    written = INVALID_TYPE;
 
     builder.set_ast(module->get_ast());
     query.set_module(module);
     symbols.set_module(module);
     typer.set_module(index);
+}
+
+u32 ForEachLowerer::lower_here(u32 scope, u32 for_each, u32& written) {
+    written = INVALID_TYPE;
 
     // one attempt per loop, whatever it ends in
     if (seen.count(std::make_pair(index, for_each)) > 0) {

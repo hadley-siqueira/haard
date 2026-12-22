@@ -1,0 +1,34 @@
+# What a braced literal holds is a copy of each element, a reference among
+# them: 'x' here is an 'i32&' and the array is of two i32
+class Name:
+    size : i32
+
+    def init : void
+        @from : i32
+
+        size = from
+
+    def init : void
+        @other : Name&
+
+        size = other.size
+
+def twice : i32
+    @x : i32&
+
+    let held = {x, x}
+
+    x = 100
+
+    let names = {Name(1), Name(2)}
+    let first : Name& = names[0]
+    let copied = {first, names[1]}
+
+    first.size = 50
+
+    return held[0] + held[1] + copied[0].size + copied[1].size
+
+def main : i32
+    let n = 4
+
+    return twice(n)

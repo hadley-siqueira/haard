@@ -87,3 +87,24 @@ is the case**. Nothing there writes `Array<i32>` — not a binding, not a
 parameter, not a return type — so the literal is what makes the clone, during
 the pass that infers that very binding. Writing the type anywhere above hides
 the bug completely.
+
+## Amended 2026-12-22: made in the middle of something
+
+Typing the clone where it is made means going into another module, and into
+another walk, from the middle of an expression. Four things did not come back
+from there, or had not been done yet, all found by the bootstrap's typer:
+
+- **The typer and the lowerer of `for x in` stayed in the clone's module.** A
+  clone inferred in another module left them there, and the rest of the
+  expression was read off the wrong tree. Each goes back to the module it was
+  in. Case `tests/type_table/cases/a_clone_is_inferred_in_the_middle_of_an_expression`.
+- **A clone had its signature and not its base**, so `Box<i32>` made while
+  inferring *had no member named* what its base declares. The base is built
+  with the signature. Case `a_clone_made_while_inferring_has_its_base`, there.
+- **A type held across the making of another dangled**: the table that keeps
+  them moved when it grew. It no longer moves what it holds. Case
+  `a_generic_is_solved_from_a_class_of_another_module`, there, under the
+  address sanitizer.
+- **A clone made while inferring is walked by the first pass too**, and what a
+  lowering declared with a type keeps it, which is what the next record's
+  amendment of the `switch` rests on.

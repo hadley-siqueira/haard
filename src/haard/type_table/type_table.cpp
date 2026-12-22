@@ -148,3 +148,28 @@ std::vector<u32> TypeTable::get_arguments(u32 index) {
 
     return arguments;
 }
+
+// the widest value each integer builtin holds, and 0 for the ones a literal
+// cannot be asked to be
+u64 haard::largest_of(BuiltinType which) {
+    switch (which) {
+    case BUILTIN_U8: return 0xff;
+    case BUILTIN_U16: return 0xffff;
+    case BUILTIN_U32: return 0xffffffff;
+    case BUILTIN_U64: return 0xffffffffffffffffULL;
+    case BUILTIN_I8: return 0x7f;
+    case BUILTIN_I16: return 0x7fff;
+    case BUILTIN_I32: return 0x7fffffff;
+    case BUILTIN_I64: return 0x7fffffffffffffffULL;
+
+    // Record 0050: the size of a pointer, which Haard assumes is 64 bits --
+    // the same assumption record 0049's 'holds_a_pointer' makes, and the
+    // same line to change on the day it emits for something narrower
+    case BUILTIN_ISIZE: return 0x7fffffffffffffffULL;
+    case BUILTIN_USIZE: return 0xffffffffffffffffULL;
+
+    default: break;
+    }
+
+    return 0;
+}

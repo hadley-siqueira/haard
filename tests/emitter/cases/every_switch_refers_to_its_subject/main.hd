@@ -1,0 +1,48 @@
+# The subject of a switch taken apart into ifs is referred to and never copied,
+# in the second function of a module as in the first
+class Name:
+    size : i32
+
+    def init : void
+        @from : i32
+
+        size = from
+
+    def init : void
+        @other : Name&
+
+        size = other.size
+        copies += 1
+
+    def operator== : bool
+        @other : Name&
+
+        return size == other.size
+
+let copies : i32 = 0
+
+def first : i32
+    @n : Name&
+
+    switch n:
+        case Name(1):
+            return 1
+
+        default:
+            return 0
+
+def second : i32
+    @n : Name&
+
+    switch n:
+        case Name(1):
+            return 1
+
+        default:
+            return 0
+
+def main : i32
+    let one = Name(1)
+    let sum = first(one) + second(one)
+
+    return copies * 10 + sum

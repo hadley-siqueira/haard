@@ -9,6 +9,7 @@ import hdc.ast.ast_node
 import hdc.ast_query.ast_query
 import hdc.compilation.compilation
 import hdc.module.module
+import hdc.name_resolver.name_resolver
 import hdc.symbol_table.symbol_table
 import hdc.type_table.coercion
 import hdc.type_table.type_builder
@@ -25,6 +26,9 @@ class TypeCollector:
     # walk of it is under way
     collected : Hash<i32, i32>
     walking : Hash<i32, bool>
+
+    # the clones whose base 'type_signature_now' built, and reported about
+    based : Array<Candidacy>
 
     def init : void
         compilation = null
@@ -93,9 +97,11 @@ class TypeCollector:
 
                     table->candidates[candidate].type = type
 
-                    let base = super_of(index, candidate, scope)
+                    if not is_based(index, candidate):
+                        let base = super_of(index, candidate, scope)
 
-                    table->candidates[candidate].base = base
+                        table->candidates[candidate].base = base
+
                     require_default_construction(index, candidate)
                     worked = true
 
@@ -113,8 +119,8 @@ class TypeCollector:
         if not walking.has(index) or not walking[index]:
             collect(index)
 
-    # What a caller needs of a fresh clone at once: the type it is, its
-    # methods' signatures and its members' types
+    # What a caller needs of a fresh clone at once: the type it is, what it
+    # derives from, its methods' signatures and its members' types
     def type_signature_now : void
         @index : i32
         @candidate : i32
@@ -141,6 +147,12 @@ class TypeCollector:
 
         table->candidates[candidate].type = holder->types.named(index, candidate)
 
+        if body != 0 and found.kind != SymbolKind.Enum:
+            let base = super_of(index, candidate, body)
+
+            table->candidates[candidate].base = base
+            based.add(candidacy(index, candidate))
+
         # the members last, since typing one may ask for a signature here
         let members : Array<i32>
         let name_at = table->scopes[body].symbols
@@ -165,6 +177,16 @@ class TypeCollector:
             let type = type_of(index, one, body)
 
             table->candidates[one].type = type
+
+    def is_based : bool
+        @index : i32
+        @candidate : i32
+
+        for one in based:
+            if one.candidate == candidate and one.module == index:
+                return true
+
+        return false
 
     def is_in_a_closure : bool
         @index : i32

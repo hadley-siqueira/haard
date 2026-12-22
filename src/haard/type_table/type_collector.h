@@ -114,6 +114,8 @@ namespace haard {
             u32 type_of(u32 candidate, u32 scope, bool given);
 
             bool walk(u32 index, bool given);
+            void enter(u32 index, Module* module);
+            void written_pass(u32 candidate, u32 scope);
 
             // a 'def': the parameter types in source order and the return type
             // last, per record 0016. A missing return type is void, which is
@@ -239,6 +241,10 @@ namespace haard {
 
             // record 0058's closures already typed, by module and node
             std::set<std::pair<u32, u32>> closures;
+
+            // the clones whose base 'type_signature_now' already built, and
+            // reported about
+            std::set<std::pair<u32, u32>> based;
     };
 }
 

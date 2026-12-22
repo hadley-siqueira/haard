@@ -1,0 +1,60 @@
+app.main:
+    main  i32
+  18 types interned
+lib.generic:
+    twice  T -> T
+    Count  lib.generic.Count
+    counted  T -> lib.generic.Count*
+    twice  i32 -> i32
+    twice  app.user.Point -> app.user.Point
+    counted  bool -> lib.generic.Count*
+    twice  bool -> bool
+    T  T
+    x  T
+    y  T
+    z  T
+    left  i32
+    init  i32 -> void
+    iterator  lib.generic.Count*
+    has_next  bool
+    next  i32
+    from  i32
+    T  T
+    x  T
+    last  T
+      <none>
+    T  i32
+    x  i32
+    y  i32
+    z  i32
+    T  app.user.Point
+    x  app.user.Point
+    y  app.user.Point
+    z  app.user.Point
+    T  bool
+    x  bool
+    last  bool
+    i  i32
+    __c0  lib.generic.Count*
+    T  bool
+    x  bool
+    y  bool
+    z  bool
+  32 types interned
+app.user:
+    Point  app.user.Point
+    used  i32
+    a  i32
+    p  app.user.Point
+    sum  i32
+    wrong  <none>
+    i  i32
+    __c1  lib.generic.Count*
+    j  i32
+  23 types interned
+diagnostics:
+error: Point has no 'operator+'
+  --> app/user.hd:12:26
+   |
+12 |     let wrong = twice(p) + 1
+   |                          ^

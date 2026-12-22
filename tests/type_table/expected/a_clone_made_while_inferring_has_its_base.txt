@@ -1,0 +1,45 @@
+<unnamed>:
+    Base  Base
+    Middle  Middle
+    Box  Box
+    Pair  Pair
+    Under  Under
+    main  i32
+    Box  Box<bool>
+    Middle  Middle<bool>
+    Box  Box<u8>
+    Middle  Middle<u8>
+    Under  Under<i32>
+    a  i32
+    T  T
+    b  T
+    T  T
+    c  T
+    K  K
+    V  V
+    k  K
+    v  V
+    T  T
+    n  T
+    box  Box<bool>*
+    a  i32
+    b  bool
+    c  i32
+    under  Under<i32>*
+    T  bool
+    c  bool
+    T  bool
+    b  bool
+    T  u8
+    c  u8
+    T  u8
+    b  u8
+    T  i32
+    n  i32
+  37 types interned
+diagnostics:
+error: 'Pair' takes 2 type arguments, and 1 was written
+  --> main.hd:16:16
+   |
+16 | class Under<T>(Pair<T>):
+   |                ^^^^

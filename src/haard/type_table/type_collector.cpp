@@ -25,6 +25,17 @@ void TypeCollector::set_compilation(Compilation* compilation) {
     lowerer.set_collector(this);
 }
 
+// The typer answers 'is_place' and 'name_of' about the module it was last
+// left in, so the two always move together
+void TypeCollector::enter(u32 index, Module* module) {
+    this->index = index;
+    this->module = module;
+
+    if (module != nullptr) {
+        typer.set_module(index);
+    }
+}
+
 bool TypeCollector::collect(u32 index) {
     return walk(index, false);
 }
@@ -66,8 +77,7 @@ void TypeCollector::catch_up(u32 module_index) {
     // alone
     walk(module_index, inferred.count(module_index) > 0);
 
-    index = held_index;
-    module = held_module;
+    enter(held_index, held_module);
     scope_of = held_scope_of;
 }
 
@@ -105,6 +115,22 @@ void TypeCollector::type_signature_now(u32 module_index, u32 candidate) {
             table->get_candidate(candidate)->ast_node);
         std::vector<u32> fields;
 
+        // and what it derives from, or the members of the base are not found
+        // through a clone made while a body is being inferred
+        if (body != 0 && found->kind != SYMBOL_ENUM) {
+            AstQuery query;
+
+            query.set_module(holder);
+
+            u32 base = builder.build(
+                module_index, body,
+                query.get_super_type(
+                    table->get_candidate(candidate)->ast_node));
+
+            table->set_candidate_super(candidate, base);
+            based.insert(std::make_pair(module_index, candidate));
+        }
+
         for (u32 symbol = body == 0 ? 0 : table->get_scope(body)->symbols;
              symbol != 0; symbol = table->get_symbol(symbol)->sibling_or_next) {
             for (u32 one = table->get_symbol(symbol)->candidates; one != 0;
@@ -138,15 +164,13 @@ void TypeCollector::type_signature_now(u32 module_index, u32 candidate) {
             u32 held_index = index;
             Module* held_module = module;
 
-            index = module_index;
-            module = holder;
+            enter(module_index, holder);
 
             for (u32 one : fields) {
                 table->set_candidate_type(one, type_of(one, body, false));
             }
 
-            index = held_index;
-            module = held_module;
+            enter(held_index, held_module);
         }
 
         return;
@@ -165,8 +189,7 @@ void TypeCollector::type_signature_now(u32 module_index, u32 candidate) {
     Module* held_module = module;
     std::map<u32, u32> held_scope_of = scope_of;
 
-    index = module_index;
-    module = holder;
+    enter(module_index, holder);
     scope_of.clear();
 
     for (u32 scope = 1; scope < table->get_scope_count(); scope++) {
@@ -185,18 +208,17 @@ void TypeCollector::type_signature_now(u32 module_index, u32 candidate) {
                                                           body));
     }
 
-    index = held_index;
-    module = held_module;
+    enter(held_index, held_module);
     scope_of = held_scope_of;
 }
 
 bool TypeCollector::walk(u32 index, bool given) {
-    this->index = index;
-    module = compilation->get_module(index);
+    enter(index, compilation->get_module(index));
 
     SymbolTable* table = module->get_symbols();
     std::map<u32, u32>& mark = given ? inferred : collected;
     u32 done = mark.count(index) > 0 ? mark[index] : 0;
+    u32 first = collected.count(index) > 0 ? collected[index] : 0;
     u32 count = table->get_candidate_count();
     bool worked = false;
 
@@ -256,26 +278,18 @@ bool TypeCollector::walk(u32 index, bool given) {
                     // a declaration made during the second pass has never been
                     // through the first, and what the second pass reads is
                     // what the first one wrote. So it gets both, in order
-                    if (given && candidate > (collected.count(index) > 0
-                                                  ? collected[index]
-                                                  : 0)) {
-                        table->set_candidate_type(
-                            candidate, type_of(candidate, scope, false));
-                        table->set_candidate_super(candidate,
-                                                   super_of(candidate, scope));
+                    if (!given || candidate >= first) {
+                        written_pass(candidate, scope);
                     }
 
-                    table->set_candidate_type(candidate,
-                                              type_of(candidate, scope, given));
-
                     if (!given) {
-                        table->set_candidate_super(candidate,
-                                                   super_of(candidate, scope));
-
                         // once per candidate, which the mark above is what
                         // guarantees: the loop re-enters a module that grew
                         // and a diagnostic must not come out twice
                         require_default_construction(candidate);
+                    } else {
+                        table->set_candidate_type(
+                            candidate, type_of(candidate, scope, true));
                     }
 
                     worked = true;
@@ -292,6 +306,23 @@ bool TypeCollector::walk(u32 index, bool given) {
     walking.erase(index);
 
     return worked;
+}
+
+// What it wrote, and what it derives from. A local a lowering declared was
+// given its type by it -- a 'switch' refers to its subject -- and wrote none,
+// so nothing written takes nothing away
+void TypeCollector::written_pass(u32 candidate, u32 scope) {
+    SymbolTable* table = module->get_symbols();
+
+    u32 type = type_of(candidate, scope, false);
+
+    if (type != INVALID_TYPE) {
+        table->set_candidate_type(candidate, type);
+    }
+
+    if (based.count(std::make_pair(index, candidate)) == 0) {
+        table->set_candidate_super(candidate, super_of(candidate, scope));
+    }
 }
 
 u32 TypeCollector::closure_around(u32 module_index, u32 scope) {
@@ -321,8 +352,7 @@ void TypeCollector::type_locals_of_closure(u32 module_index, u32 closure) {
     Module* held_module = module;
     std::map<u32, u32> held_scope_of = scope_of;
 
-    index = module_index;
-    module = compilation->get_module(module_index);
+    enter(module_index, compilation->get_module(module_index));
 
     SymbolTable* table = module->get_symbols();
     std::set<u32> typed;
@@ -382,14 +412,16 @@ void TypeCollector::type_locals_of_closure(u32 module_index, u32 closure) {
         }
     }
 
-    index = held_index;
-    module = held_module;
+    enter(held_index, held_module);
     scope_of = held_scope_of;
 }
 
 u32 TypeCollector::type_of(u32 candidate, u32 scope, bool given) {
     SymbolTable* table = module->get_symbols();
-    Candidate* found = table->get_candidate(candidate);
+
+    // a copy: typing it may clone a declaration, and the table moves
+    Candidate held = *table->get_candidate(candidate);
+    Candidate* found = &held;
     AstQuery query;
 
     query.set_module(module);

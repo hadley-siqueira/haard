@@ -1,0 +1,17 @@
+# The length of a fixed array and the position in a tuple are whole numbers
+# like any other: '0x10' is 16 and not 10, and '1_2' is 12
+def main : i32
+    let wide : i32[0x10]
+    let split : i32[1_2]
+    let few : i32[0b11]
+    let pair = (3, 40)
+    let at = 0
+
+    while at < 16:
+        wide[at] = at
+        at += 1
+
+    split[11] = 5
+    few[2] = 1
+
+    return wide[15] + split[11] + few[2] + pair[0b1] - pair[0x0]

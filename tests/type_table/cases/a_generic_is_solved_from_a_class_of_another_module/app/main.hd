@@ -1,0 +1,6 @@
+import lib.shapes
+
+def main : i32
+    let found = last(*give())
+
+    return 0

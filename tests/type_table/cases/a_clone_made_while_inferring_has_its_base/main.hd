@@ -1,0 +1,27 @@
+# a clone an EXPRESSION asked for is no less a class than one a type did: it
+# has its base's members at once, and what is wrong with it is said
+class Base:
+    a : i32
+
+class Middle<T>(Base):
+    b : T
+
+class Box<T>(Middle<T>):
+    c : T
+
+class Pair<K, V>:
+    k : K
+    v : V
+
+class Under<T>(Pair<T>):
+    n : T
+
+def main : i32
+    let box = new Box<bool>()
+    let a = box.a
+    let b = box.b
+    let c = Box<u8>().a
+
+    let under = new Under<i32>()
+
+    return a + c

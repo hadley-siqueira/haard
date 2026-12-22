@@ -327,6 +327,21 @@ def bits_of : i32
 
     return 64
 
+# the widest value a whole number holds, 0 for a builtin that is not one
+def largest_of : u64
+    @which : i32
+
+    if not is_a_whole_number(which):
+        return 0
+
+    let all : u64 = 18446744073709551615
+    let unused = 64 - bits_of(which)
+
+    if is_signed(which):
+        unused += 1
+
+    return all >> (unused as u64)
+
 def builtin_name : char*
     @which : i32
 

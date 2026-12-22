@@ -529,3 +529,58 @@ class Token:
             whitespace = 127
         else:
             whitespace = value
+
+# A whole number as it is written, in any base and with '_' between its digits:
+# false when it does not fit in 64 bits
+def integer_value : bool
+    @text : String
+    @value : u64&
+
+    let base : u64 = 10
+    let i = 0
+
+    if text.length() > 2 and text[0] == '0':
+        switch text[1]:
+            case 'x':
+            case 'X':
+                base = 16
+
+            case 'b':
+            case 'B':
+                base = 2
+
+            case 'o':
+            case 'O':
+                base = 8
+
+            default:
+                pass
+
+        if base != 10:
+            i = 2
+
+    value = 0
+
+    while i < text.length():
+        if text[i] != '_':
+            let digit = digit_of(text[i])
+
+            if value > (18446744073709551615 - digit) / base:
+                return false
+
+            value = value * base + digit
+
+        i += 1
+
+    return true
+
+def digit_of : u64
+    @c : char
+
+    if c >= '0' and c <= '9':
+        return (c - '0') as u64
+
+    if c >= 'A' and c <= 'F':
+        return (c - 'A' + 10) as u64
+
+    return (c - 'a' + 10) as u64

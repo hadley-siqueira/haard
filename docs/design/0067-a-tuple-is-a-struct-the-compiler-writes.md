@@ -426,3 +426,10 @@ Eight sabotages more, each caught.
 - A generic body is typed with its parameters unbound, and two generics'
   `K`s are different types there, which is what made `HashItems.each` walk
   its cursor instead of building the pair itself.
+
+## Amended 2026-12-22: a position is a whole number in any base
+
+`t[0xf]` was `t[0]`: the position was read off the decimal digits of its text,
+and so was the length of a fixed array, where `i32[0x10]` had ten elements and
+`i32[0b11]` eleven. Both are read as any whole number is, base and `_` included.
+Case `tests/emitter/cases/a_length_is_read_in_its_base`.

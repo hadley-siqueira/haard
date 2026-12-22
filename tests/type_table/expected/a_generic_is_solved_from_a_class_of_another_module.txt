@@ -1,0 +1,55 @@
+app.main:
+    main  i32
+    found  lib.shapes.Three***
+  42 types interned
+lib.shapes:
+    Six  lib.shapes.Six
+    One  lib.shapes.One
+    Two  lib.shapes.Two
+    Three  lib.shapes.Three
+    last  lib.shapes.Six<A, B, C, D, E, F>& -> F*
+    give  lib.shapes.Six<lib.shapes.One***, lib.shapes.Two***, lib.shapes.Three***, lib.shapes.One**, lib.shapes.Two**, lib.shapes.Three**>*
+    Six  lib.shapes.Six<lib.shapes.One***, lib.shapes.Two***, lib.shapes.Three***, lib.shapes.One**, lib.shapes.Two**, lib.shapes.Three**>
+    last  lib.shapes.Six<lib.shapes.One***, lib.shapes.Two***, lib.shapes.Three***, lib.shapes.One**, lib.shapes.Two**, lib.shapes.Three**>& -> lib.shapes.Three***
+    A  A
+    B  B
+    C  C
+    D  D
+    E  E
+    F  F
+    a  A
+    b  B
+    c  C
+    d  D
+    e  E
+    f  F
+    a  i32
+    a  i32
+    a  i32
+    A  A
+    B  B
+    C  C
+    D  D
+    E  E
+    F  F
+    six  lib.shapes.Six<A, B, C, D, E, F>&
+    A  lib.shapes.One***
+    B  lib.shapes.Two***
+    C  lib.shapes.Three***
+    D  lib.shapes.One**
+    E  lib.shapes.Two**
+    F  lib.shapes.Three**
+    a  lib.shapes.One***
+    b  lib.shapes.Two***
+    c  lib.shapes.Three***
+    d  lib.shapes.One**
+    e  lib.shapes.Two**
+    f  lib.shapes.Three**
+    A  lib.shapes.One***
+    B  lib.shapes.Two***
+    C  lib.shapes.Three***
+    D  lib.shapes.One**
+    E  lib.shapes.Two**
+    F  lib.shapes.Three**
+    six  lib.shapes.Six<lib.shapes.One***, lib.shapes.Two***, lib.shapes.Three***, lib.shapes.One**, lib.shapes.Two**, lib.shapes.Three**>&
+  51 types interned

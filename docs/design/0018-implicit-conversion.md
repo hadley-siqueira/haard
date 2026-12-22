@@ -171,3 +171,11 @@ said what null was, and then that no overload took it.
 It is carried untyped now, the way an integer literal is, and matches any
 **pointer** parameter at no cost. Found by writing a tree whose leaves are
 `null`.
+
+## A literal given to an `isize` or a `usize`, 2026-12-22
+
+What a call may give a `usize` was read off a table with no line for the two
+types of record 0050, and so out of bounds: `whole(18446744073709551615)` was
+refused, or not, by what lay after the table. The largest value of each type is
+one function now, `TypeTable::largest_of`, asked by the call and by the binding.
+Case `tests/type_table/cases/a_literal_is_given_to_a_usize`.

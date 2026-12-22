@@ -6,21 +6,21 @@
 static_assert((char) -1 > 0, "a Haard char has no sign: compile with -funsigned-char");
 
 struct h0_24_Derived;
-struct h0_30_Deeper;
-struct h0_33_Base;
+struct h0_30_Base;
+struct h0_39_Deeper;
 
-struct h0_33_Base {
-    int32_t h0_35_value;
-    int32_t h0_36_built;
+struct h0_30_Base {
+    int32_t h0_32_value;
+    int32_t h0_33_built;
     virtual void m_init();
     virtual int32_t m_get();
-    virtual void m_set_b6(int32_t h0_40_v);
+    virtual void m_set_b6(int32_t h0_37_v);
     virtual int32_t m_describe();
-    h0_33_Base();
-    virtual ~h0_33_Base();
+    h0_30_Base();
+    virtual ~h0_30_Base();
 };
 
-struct h0_24_Derived : public h0_33_Base {
+struct h0_24_Derived : public h0_30_Base {
     int32_t h0_26_tag;
     virtual void m_init();
     virtual int32_t m_twice();
@@ -29,9 +29,9 @@ struct h0_24_Derived : public h0_33_Base {
     virtual ~h0_24_Derived();
 };
 
-struct h0_30_Deeper : public h0_24_Derived {
+struct h0_39_Deeper : public h0_24_Derived {
     virtual int32_t m_thrice();
-    virtual ~h0_30_Deeper();
+    virtual ~h0_39_Deeper();
 };
 
 int32_t h0_19_main();
@@ -39,7 +39,7 @@ int32_t h0_19_main();
 
 int32_t h0_19_main() {
     h0_24_Derived h0_20_d;
-    h0_30_Deeper h0_21_deep;
+    h0_39_Deeper h0_21_deep;
     h0_20_d.m_set_b6(20);
     h0_21_deep.m_set_b6(1);
     if (h0_20_d.m_twice() != 40) {
@@ -48,17 +48,17 @@ int32_t h0_19_main() {
     if (h0_21_deep.m_thrice() != 3) {
         return 2;
     }
-    if (h0_20_d.h0_36_built != 1) {
+    if (h0_20_d.h0_33_built != 1) {
         return 3;
     }
-    h0_33_Base *h0_22_held = &h0_20_d;
+    h0_30_Base *h0_22_held = &h0_20_d;
     if (h0_22_held->m_get() != 20) {
         return 4;
     }
     if (h0_22_held->m_describe() != 20) {
         return 5;
     }
-    h0_33_Base h0_23_plain;
+    h0_30_Base h0_23_plain;
     h0_23_plain.m_set_b6(3);
     if (h0_23_plain.m_describe() != 10) {
         return 6;
@@ -71,7 +71,7 @@ void h0_24_Derived::m_init() {
 }
 
 int32_t h0_24_Derived::m_twice() {
-    return (int32_t)((uint32_t)this->h0_35_value + (uint32_t)this->h0_35_value);
+    return (int32_t)((uint32_t)this->h0_32_value + (uint32_t)this->h0_32_value);
 }
 
 int32_t h0_24_Derived::m_describe() {
@@ -85,34 +85,34 @@ h0_24_Derived::h0_24_Derived() {
 h0_24_Derived::~h0_24_Derived() {
 }
 
-int32_t h0_30_Deeper::m_thrice() {
-    return (int32_t)((uint32_t)((int32_t)((uint32_t)this->h0_35_value + (uint32_t)this->h0_35_value)) + (uint32_t)this->h0_35_value);
+void h0_30_Base::m_init() {
+    this->h0_33_built = 1;
 }
 
-h0_30_Deeper::~h0_30_Deeper() {
+int32_t h0_30_Base::m_get() {
+    return this->h0_32_value;
 }
 
-void h0_33_Base::m_init() {
-    this->h0_36_built = 1;
+void h0_30_Base::m_set_b6(int32_t h0_37_v) {
+    this->h0_32_value = h0_37_v;
 }
 
-int32_t h0_33_Base::m_get() {
-    return this->h0_35_value;
-}
-
-void h0_33_Base::m_set_b6(int32_t h0_40_v) {
-    this->h0_35_value = h0_40_v;
-}
-
-int32_t h0_33_Base::m_describe() {
+int32_t h0_30_Base::m_describe() {
     return 10;
 }
 
-h0_33_Base::h0_33_Base() {
-    this->h0_33_Base::m_init();
+h0_30_Base::h0_30_Base() {
+    this->h0_30_Base::m_init();
 }
 
-h0_33_Base::~h0_33_Base() {
+h0_30_Base::~h0_30_Base() {
+}
+
+int32_t h0_39_Deeper::m_thrice() {
+    return (int32_t)((uint32_t)((int32_t)((uint32_t)this->h0_32_value + (uint32_t)this->h0_32_value)) + (uint32_t)this->h0_32_value);
+}
+
+h0_39_Deeper::~h0_39_Deeper() {
 }
 
 int main() {

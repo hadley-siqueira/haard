@@ -5547,7 +5547,8 @@ void Emitter::emit_array_literal(u32 module_index, u32 node, u32 type,
         return;
     }
 
-    u32 element = type_at(module_index, first);
+    // what the array holds is the value, even of an element that refers to one
+    u32 element = module->get_types()->value_of(type_at(module_index, first));
     Resolution* built = module->get_resolutions()->get(node);
 
     // Nothing recorded means the literal is the value itself, and then the
@@ -6806,13 +6807,9 @@ bool Emitter::is_a_tuple(u32 module_index, u32 node) {
 // the number a tuple's subscript writes, which the typer has already said is
 // a literal inside the tuple
 u32 Emitter::position_of(u32 module_index, u32 node) {
-    u32 value = 0;
+    u64 value = 0;
 
-    for (char digit : text_of(module_index, node)) {
-        if (digit >= '0' && digit <= '9') {
-            value = value * 10 + (u32) (digit - '0');
-        }
-    }
+    integer_value(text_of(module_index, node), value);
 
-    return value;
+    return (u32) value;
 }

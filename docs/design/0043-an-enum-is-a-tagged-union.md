@@ -381,3 +381,11 @@ Cases: `tests/emitter/cases/an_enum_writes_methods` (42) and
 `tests/programs/cases/an_option_may_be_empty`, which runs clean under the
 address sanitizer with an `Option<String>`.
 
+## Amended 2026-12-22: every switch refers to its subject
+
+A `switch` that cannot be one evaluates its subject once, into a local that is
+a reference when the subject is a place. Only the first of a module was: the
+others were typed by the pass that reads what a declaration wrote, which wrote
+nothing over the reference, and so each held a **copy**. A `case` that changed
+the subject was not seen by the tests after it. The type a lowering gave is
+kept now. Case `tests/emitter/cases/every_switch_refers_to_its_subject`.

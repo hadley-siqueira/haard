@@ -1,0 +1,26 @@
+# every argument of the class is a type the caller's table has never held, so
+# the table grows while the class is being laid over the parameter
+class Six<A, B, C, D, E, F>:
+    a : A
+    b : B
+    c : C
+    d : D
+    e : E
+    f : F
+
+struct One:
+    a : i32
+
+struct Two:
+    a : i32
+
+struct Three:
+    a : i32
+
+def last<A, B, C, D, E, F> : F*
+    @six : Six<A, B, C, D, E, F>&
+
+    return &six.f
+
+def give : Six<One***, Two***, Three***, One**, Two**, Three**>*
+    return null

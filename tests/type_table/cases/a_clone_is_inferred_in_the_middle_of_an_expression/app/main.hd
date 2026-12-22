@@ -1,0 +1,5 @@
+import lib.generic
+import app.user
+
+def main : i32
+    return used()

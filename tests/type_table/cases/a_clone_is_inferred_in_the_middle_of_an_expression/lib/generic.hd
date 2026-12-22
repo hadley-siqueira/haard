@@ -1,0 +1,39 @@
+# instantiated from a module whose turn comes after this one's, so each clone
+# has its body inferred in the middle of the expression that asked for it
+
+def twice<T> : T
+    @x : T
+
+    let y = x
+    let z = y
+
+    return z
+
+class Count:
+    left : i32
+
+    def init : void
+        @from : i32
+
+        left = from
+
+    def iterator : Count*
+        return this
+
+    def has_next : bool
+        return left > 0
+
+    def next : i32
+        left -= 1
+
+        return left
+
+def counted<T> : Count*
+    @x : T
+
+    let last = x
+
+    for i in new Count(2):
+        last = twice(x)
+
+    return new Count(3)

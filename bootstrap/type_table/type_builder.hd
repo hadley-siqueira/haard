@@ -304,15 +304,11 @@ class TypeBuilder:
         if node == 0 or holder->ast.node(node).kind != AstNodeKind.IntegerLiteral:
             return NO_LENGTH
 
-        let text = holder->token_value(holder->ast.node(node).token)
-        let value : u32 = 0
-        let i = 0
+        let value : u64 = 0
 
-        while i < text.length():
-            if text[i] >= '0' and text[i] <= '9':
-                value = value * 10 + (text[i] as u32) - ('0' as u32)
-
-            i += 1
+        # one past an 'i32' is past every index there is
+        if not integer_value(holder->token_value(holder->ast.node(node).token), value) or value > largest_of(BUILTIN_I32):
+            return NO_LENGTH
 
         return value as i32
 

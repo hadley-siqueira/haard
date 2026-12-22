@@ -79,6 +79,9 @@ namespace haard {
             u32 lower(u32 index, u32 scope, u32 for_each, u32& written);
 
         private:
+            void enter(u32 index);
+            u32 lower_here(u32 scope, u32 for_each, u32& written);
+
             // record 0067: whether walking this container gives a tuple of
             // this length, which decides whether 'items()' is walked instead
             bool gives_a_tuple(u32 scope, u32 container, u32 type, u32 length);

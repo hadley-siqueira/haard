@@ -3,6 +3,7 @@
 
 #include <haard/haard.h>
 #include <map>
+#include <deque>
 #include <vector>
 
 namespace haard {
@@ -83,8 +84,11 @@ namespace haard {
                || which == BUILTIN_ISIZE;
     }
 
+    // the widest value a whole number holds, 0 for a builtin that is not one
+    u64 largest_of(BuiltinType which);
+
     // how many bits a whole number or a char has. The two as wide as a pointer
-    // are 64 wherever Haard emits today, as 'limit_of' already takes them to be
+    // are 64 wherever Haard emits today, as 'largest_of' already takes them to be
     inline u32 bits_of(BuiltinType which) {
         switch (which) {
         case BUILTIN_U8: case BUILTIN_I8: case BUILTIN_CHAR: return 8;
@@ -177,7 +181,9 @@ namespace haard {
                       const std::vector<u32>& arguments);
 
         private:
-            std::vector<Type> types;
+            // a deque, because it never moves what it holds: a 'Type*' is
+            // read after other types were interned, all over the type phase
+            std::deque<Type> types;
             std::vector<u32> pool;
 
             // the hash of an entry, back to the entries carrying it. Built

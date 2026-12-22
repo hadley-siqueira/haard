@@ -1,0 +1,19 @@
+# a number at a call is measured against the parameter, and the two as wide as
+# a pointer are measured like the rest
+def whole : i32
+    @n : usize
+
+    return 0
+
+def signed : bool
+    @n : isize
+
+    return true
+
+def main : i32
+    let a = whole(0)
+    let b = whole(18446744073709551615)
+    let c = signed(9223372036854775807)
+    let d = signed(9223372036854775808)
+
+    return 0

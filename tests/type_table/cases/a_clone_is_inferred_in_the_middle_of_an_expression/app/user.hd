@@ -1,0 +1,17 @@
+import lib.generic
+
+struct Point:
+    a : i32
+
+def used : i32
+    let p : Point
+
+    p.a = 4
+
+    let sum = twice(5) + twice(p.a) + twice(p).a
+    let wrong = twice(p) + 1
+
+    for i in counted(true):
+        let j = i
+
+    return sum

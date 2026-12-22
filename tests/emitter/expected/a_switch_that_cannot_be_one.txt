@@ -41,7 +41,7 @@ int32_t h0_12_kind_of(h0_1_Name h0_13_n) {
 
 int32_t h0_14_scale_of(double h0_15_f) {
     {
-        double h0_22___sw1 = h0_15_f;
+        double &h0_22___sw1 = h0_15_f;
         if (h0_22___sw1 == 1.5) {
             return 10;
         }

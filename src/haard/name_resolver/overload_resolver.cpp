@@ -522,13 +522,9 @@ bool OverloadResolver::fits(u32 caller, const Argument& argument,
 
     // the digits against the width, which is the check about the value that
     // record 0018 asked for
-    static const u64 limits[] = {
-        0xff, 0xffff, 0xffffffff, 0xffffffffffffffffULL,
-        0x7f, 0x7fff, 0x7fffffff, 0x7fffffffffffffffULL
-    };
     std::string digits = std::string(module->get_token_value(
         module->get_ast()->get_node(argument.node)->get_token()));
     u64 value = 0;
 
-    return integer_value(digits, value) && value <= limits[builtin];
+    return integer_value(digits, value) && value <= largest_of((BuiltinType) builtin);
 }

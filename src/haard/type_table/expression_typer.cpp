@@ -11,31 +11,6 @@ static const char* BUILTIN_NAMES[] = {
     "f32", "f64", "bool", "void", "char", "symbol"
 };
 
-// the widest value each integer builtin holds, and 0 for the ones a literal
-// cannot be asked to be
-static u64 limit_of(BuiltinType which) {
-    switch (which) {
-    case BUILTIN_U8: return 0xff;
-    case BUILTIN_U16: return 0xffff;
-    case BUILTIN_U32: return 0xffffffff;
-    case BUILTIN_U64: return 0xffffffffffffffffULL;
-    case BUILTIN_I8: return 0x7f;
-    case BUILTIN_I16: return 0x7fff;
-    case BUILTIN_I32: return 0x7fffffff;
-    case BUILTIN_I64: return 0x7fffffffffffffffULL;
-
-    // Record 0050: the size of a pointer, which Haard assumes is 64 bits --
-    // the same assumption record 0049's 'holds_a_pointer' makes, and the
-    // same line to change on the day it emits for something narrower
-    case BUILTIN_ISIZE: return 0x7fffffffffffffffULL;
-    case BUILTIN_USIZE: return 0xffffffffffffffffULL;
-
-    default: break;
-    }
-
-    return 0;
-}
-
 ExpressionTyper::ExpressionTyper() {
     compilation = nullptr;
     collector = nullptr;
@@ -68,6 +43,14 @@ u32 ExpressionTyper::type_of(u32 index, u32 scope, u32 node, u32 expected) {
         return INVALID_TYPE;
     }
 
+    // Typing may instantiate, and a clone is inferred where it is made: this
+    // same typer is asked about an expression of the module that declared the
+    // generic in the middle of one of another. So it goes back to the module
+    // it was in, or what is left of the outer expression is read from the
+    // wrong tree (record 0039)
+    u32 held_index = this->index;
+    Module* held_module = module;
+
     this->index = index;
     module = compilation->get_module(index);
 
@@ -78,6 +61,11 @@ u32 ExpressionTyper::type_of(u32 index, u32 scope, u32 node, u32 expected) {
     // only place it is written down, so a kind added later is recorded for
     // free and none can be forgotten
     module->get_resolutions()->set_type(node, result);
+
+    if (held_module != nullptr) {
+        this->index = held_index;
+        module = held_module;
+    }
 
     return result;
 }
@@ -1216,6 +1204,13 @@ u32 ExpressionTyper::sequence(u32 scope, u32 node, u32 expected, bool array) {
             return INVALID_TYPE;
         }
 
+        // it holds copies, as a tuple does (record 0067): '[x]' of the 'x' of
+        // a 'for x in' is an Array of what x names, and never of references
+        if (wanted == INVALID_TYPE
+            || types->get_type(wanted)->kind != TYPE_REFERENCE) {
+            one = types->value_of(one);
+        }
+
         if (wanted == INVALID_TYPE) {
             wanted = one;
             continue;
@@ -1396,15 +1391,9 @@ u32 ExpressionTyper::tuple_element(u32 node, u32 tuple) {
 
     std::string text = std::string(module->get_token_value(
         module->get_ast()->get_node(position)->get_token()));
-    u32 value = 0;
+    u64 value = 0;
 
-    for (char digit : text) {
-        if (digit >= '0' && digit <= '9') {
-            value = value * 10 + (u32) (digit - '0');
-        }
-    }
-
-    if (value >= elements.size()) {
+    if (!integer_value(text, value) || value >= elements.size()) {
         report(position, name_of(tuple) + " has "
                              + std::to_string(elements.size())
                              + " elements, so " + text + " is past the last");
@@ -1720,7 +1709,7 @@ u32 ExpressionTyper::literal(u32 node, u32 expected, BuiltinType fallback) {
     // in words that called it a floating point literal
     bool integer = kind_of(node) == AST_INTEGER_LITERAL;
     bool character = kind_of(node) == AST_CHAR_LITERAL;
-    bool wants_integer = limit_of((BuiltinType) wanted->subject) > 0;
+    bool wants_integer = largest_of((BuiltinType) wanted->subject) > 0;
     bool wants_char = wanted->subject == BUILTIN_CHAR;
     bool same_family = character ? wants_char
                                  : (!wants_char && integer == wants_integer);
@@ -4491,7 +4480,7 @@ u32 ExpressionTyper::class_of(u32 type, u32& owner) {
 
 bool ExpressionTyper::fits(u32 node, u32 type) {
     TypeTable* types = module->get_types();
-    u64 limit = limit_of((BuiltinType) types->get_type(type)->subject);
+    u64 limit = largest_of((BuiltinType) types->get_type(type)->subject);
     u64 value = 0;
 
     // in any base and with '_' between digits, since 2026-10-07: until then

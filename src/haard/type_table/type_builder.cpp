@@ -521,15 +521,15 @@ u32 TypeBuilder::length_of(u32 node) {
 
     std::string text = std::string(module->get_token_value(
         module->get_ast()->get_node(node)->get_token()));
-    u32 value = 0;
+    u64 value = 0;
 
-    for (char digit : text) {
-        if (digit >= '0' && digit <= '9') {
-            value = value * 10 + (u32) (digit - '0');
-        }
+    // in any base, '0x10' being 16. One past an 'i32' is past every index
+    // there is, and so no length that can be read
+    if (!integer_value(text, value) || value > largest_of(BUILTIN_I32)) {
+        return NO_LENGTH;
     }
 
-    return value;
+    return (u32) value;
 }
 
 u32 TypeBuilder::first_child(u32 node) {
