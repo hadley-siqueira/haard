@@ -1,0 +1,112 @@
+# hdc.tools.find_modules -- every question a ModuleFinder can be asked, about
+# one table.
+#
+# The twin of tests/module_finder/find.cpp, which says what a case directory
+# holds and what each command of its 'queries.txt' asks. The output is the
+# same byte for byte, every path relative to the case.
+import std.path
+import hdc.source.source_file
+import hdc.module_finder.module_finder
+
+def main : i32
+    @args : String[]
+
+    if args.length() < 2:
+        println("usage: find_modules <case directory>")
+        return 2
+
+    let directory = args[1]
+    let base = canonical(directory)
+    let finder : ModuleFinder
+    let table = join(directory, "generated/table.tbl")
+
+    if not exists(table):
+        table = join(directory, "table.tbl")
+
+    if not finder.load(table):
+        println("error: ${finder.error}")
+        return 0
+
+    let queries : SourceFile
+
+    if not queries.open(join(directory, "queries.txt").text()):
+        println("find_modules: ${directory} has no queries.txt")
+        return 2
+
+    let root = INVALID_ROOT
+    let number = 1
+
+    while number <= queries.line_starts.length():
+        let line = queries.line_text(number)
+
+        number += 1
+
+        if line.is_empty() or line[0] == '#':
+            continue
+
+        let space = 0
+
+        while space < line.length() and line[space] != ' ':
+            space += 1
+
+        let command = slice(line, 0, space)
+        let argument = slice(line, space + 1, line.length())
+
+        if command == String("roots"):
+            print_roots(&finder, base)
+        elif command == String("prelude"):
+            println("prelude:")
+
+            for entry in finder.prelude:
+                println("    ${relative_to(entry.path, base)} (root ${entry.root})")
+        elif command == String("file"):
+            root = finder.root_of_file(join(directory, argument))
+
+            if root == INVALID_ROOT:
+                println("file ${argument} -> no root")
+            else:
+                println("file ${argument} -> root ${root} (${finder.roots[root].name})")
+        elif command == String("find"):
+            print("find ${argument} -> ")
+            print_result(finder.find(root, argument), base)
+        elif command == String("star"):
+            print("star ${argument}.* -> ")
+            print_result(finder.find_all(root, argument), base)
+        elif command == String("name"):
+            println("name ${argument} -> ${finder.module_name_of_file(root, join(directory, argument))}")
+        else:
+            println("unknown command: ${command}")
+            return 2
+
+    return 0
+
+def print_roots : void
+    @finder : ModuleFinder*
+    @base : String
+
+    println("roots:")
+
+    let i = 0
+
+    while i < finder->roots.length():
+        let shown : String = "(no directory)"
+
+        if not finder->roots[i].path.is_empty():
+            shown = relative_to(finder->roots[i].path, base)
+
+        println("    ${i} ${finder->roots[i].name} = ${shown}")
+        i += 1
+
+def print_result : void
+    @result : FindResult
+    @base : String
+
+    if result.status == FindStatus.NoRoot:
+        println("no entry for the first segment")
+    elif result.status == FindStatus.NoFile:
+        println("nothing at ${relative_to(result.path, base)}")
+    else:
+        println(relative_to(result.path, base))
+
+        for file in result.files:
+            println("    ${relative_to(file, base)}")

@@ -1,8 +1,10 @@
 # hdc, in Haard
 
-The Haard compiler written in Haard. **The scanner and the parser so far**,
-with the pretty printer the parser is judged by, and they pass every case of
-the C++ compiler's scanner and parser suites byte for byte: 454 of 454.
+The Haard compiler written in Haard. **The scanner, the parser and the module
+loop so far**: a program is read from its table or its manifests, and every
+module it reaches is found, scanned and parsed. They are judged by the C++
+compiler's own suites, 510 cases, byte for byte but for three whose
+diagnostics come from phases not written here yet.
 
 It is laid out as a real Haard project and built the way one is: a manifest
 written by hand, `hdc` writing the whole program as one C++ file, and a C++
@@ -10,7 +12,7 @@ compiler turning that into a binary. Nothing here is special to the compiler
 repository except where `std` and `hdc` are found.
 
 ```
-make            build build/dump_tokens and build/parse_and_print
+make            build the five tools of tools/ into build/
 make test       build them and run them against the C++ compiler's goldens
 make cpp        stop after the C++, to look at it
 make table      build with roots.tbl as well, and check both give the same programs
@@ -30,15 +32,23 @@ dumps points at one function here and its namesake there.
 | `token/token.hd` | `hdc.token.token` | `src/haard/token/` |
 | `source/source_file.hd` | `hdc.source.source_file` | `src/haard/source_file/` |
 | `log/logger.hd` | `hdc.log.logger` | `src/haard/log/` |
-| `module/module.hd` | `hdc.module.module` | `src/haard/module/`, only what the scanner needs |
+| `module/module.hd` | `hdc.module.module` | `src/haard/module/`, only what the phases so far need |
 | `scanner/scanner.hd` | `hdc.scanner.scanner` | `src/haard/scanner/` |
 | `ast/ast_node.hd` | `hdc.ast.ast_node` | `src/haard/ast/ast_node.h` |
 | `ast/ast.hd` | `hdc.ast.ast` | `src/haard/ast/ast.h` |
 | `ast/ast_builder.hd` | `hdc.ast.ast_builder` | `src/haard/ast/ast_builder.cpp` |
 | `parser/parser.hd` | `hdc.parser.parser` | `src/haard/parser/` |
 | `pretty_printer/pretty_printer.hd` | `hdc.pretty_printer.pretty_printer` | `src/haard/pretty_printer/` |
+| `ast_query/ast_query.hd` | `hdc.ast_query.ast_query` | `src/haard/ast_query/`, the questions asked so far |
+| `module_finder/module_finder.hd` | `hdc.module_finder.module_finder` | `src/haard/module_finder/` |
+| `manifest/manifest.hd` | `hdc.manifest.manifest` | `src/haard/manifest/manifest.cpp` |
+| `manifest/package_loader.hd` | `hdc.manifest.package_loader` | `src/haard/manifest/package_loader.cpp` |
+| `compilation/compilation.hd` | `hdc.compilation.compilation` | `src/haard/compilation/`, as far as the imports |
 | `tools/dump_tokens.hd` | `hdc.tools.dump_tokens` | `tests/scanner/dump_tokens.cpp` |
 | `tools/parse_and_print.hd` | `hdc.tools.parse_and_print` | `tests/parser/parse_and_print.cpp` |
+| `tools/query_declarations.hd` | `hdc.tools.query_declarations` | `tests/ast_query/query.cpp` |
+| `tools/find_modules.hd` | `hdc.tools.find_modules` | `tests/module_finder/find.cpp` |
+| `tools/build_modules.hd` | `hdc.tools.build_modules` | `tests/compilation/build.cpp` |
 
 A tool is a program of its own: a file in `tools/` with a `main`. The
 `Makefile` builds each one from the same modules.
@@ -63,8 +73,15 @@ with the goldens that suite already holds:
 
 | suite | tool | what a golden holds |
 |---|---|---|
-| `tests/scanner` (45) | `dump_tokens` | the diagnostics, then one line per token |
-| `tests/parser` (409) | `parse_and_print` | the diagnostics, the source printed back, the tree, and the round trip |
+| `tests/scanner` (47) | `dump_tokens` | the diagnostics, then one line per token |
+| `tests/parser` (411) | `parse_and_print` | the diagnostics, the source printed back, the tree, and the round trip |
+| `tests/ast_query` (11) | `query_declarations` | what a file imports and declares |
+| `tests/module_finder` (22) | `find_modules` | what each import resolves to |
+| `tests/compilation` (19) | `build_modules` | the modules, in order, and what each depends on |
+
+Three cases of `tests/compilation` end in a diagnostic of a phase that is not
+written here yet. `tests/run.sh` names them, compares them up to the
+diagnostics, and fails the day one is printed, so the list cannot go stale.
 
 So the answer to every case was written down before a line of this was, by
 the C++ phase this one has to agree with. The round trip is the parser
@@ -122,12 +139,20 @@ The parser found one more bug, and two things worth knowing:
 - **`Array` has no `pop`.** The parser's indentation stack keeps a depth of
   its own over an Array that only grows.
 
+The module loop found one more:
+
+- **`for x in f()` walked a value that had already ended.** The cursor points
+  at what it walks, and what a call gives back by value died with the
+  statement that made the cursor. `for node in query.get_imports()` read
+  memory already given back, with nothing said. Record 0040, amended. Pinned
+  by `tests/programs/cases/a_for_keeps_what_it_walks`.
+
 ## What is next
 
-The phases after the parser, in the order `hdc` runs them: the module loop
-and `ModuleFinder` (which needs the file system, the one bootstrap blocker
-left), the symbol table, the name resolver and the type table. Each is judged
-by its own suite's goldens, the way these two are.
+The phases after the module loop, in the order `hdc` runs them: the string
+table and the symbol table, the sugar, the type table and the name resolver.
+Each is judged by its own suite's goldens, the way these are. The support
+package (`docs/PENDING.md`, 2.4) enters with the first phase that needs it.
 
 `tests/scanner/check_invariants.cpp` has no twin yet. It checks properties of
 any input rather than a written answer, and the goldens already cover every

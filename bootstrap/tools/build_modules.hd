@@ -1,0 +1,236 @@
+# hdc.tools.build_modules -- the module loop over one project, and the graph
+# it made.
+#
+# The twin of tests/compilation/build.cpp, which says what a case directory
+# holds. The output is the same byte for byte, but for the diagnostics of the
+# phases that are not written in Haard yet: tests/run.sh names those cases.
+import std.path
+import hdc.module.module
+import hdc.scanner.scanner
+import hdc.parser.parser
+import hdc.source.source_file
+import hdc.ast_query.ast_query
+import hdc.compilation.compilation
+
+def main : i32
+    @args : String[]
+
+    if args.length() < 2:
+        println("usage: build_modules <case directory>")
+        return 2
+
+    let directory = args[1]
+    let base = canonical(directory)
+    let compilation : Compilation
+    let table = join(directory, "generated/table.tbl")
+
+    if not exists(table):
+        table = join(directory, "table.tbl")
+
+    let naming : SourceFile
+
+    if not naming.open(join(directory, "entry").text()):
+        println("build_modules: ${directory} names no entry")
+        return 2
+
+    let entry = naming.line_text(1)
+
+    # the manifest sits beside the entry file
+    let manifest = join(parent(join(directory, entry)), "haard.pkg")
+
+    if exists(table) and not compilation.set_roots(table):
+        println("table error: ${compilation.error}")
+        return 0
+
+    if exists(manifest) and not compilation.set_package(manifest):
+        println("manifest error: ${compilation.error}")
+        return 0
+
+    if is_directory(join(directory, "runtime")):
+        compilation.set_runtime(join(directory, "runtime"))
+
+    if exists(join(directory, "stop-after-parsing")):
+        compilation.stop_after_parsing()
+
+    # an entry file with an empty line is the runtime alone
+    if entry.is_empty():
+        compilation.build(String())
+    else:
+        compilation.build(join(directory, entry))
+
+    println("modules:")
+
+    let i = 0
+
+    while i < compilation.modules.length():
+        print_module(&compilation, i, base)
+        i += 1
+
+    if not compilation.error.is_empty():
+        println("error: ${without(compilation.error, directory + String("/"))}")
+
+    # every tree the loop built, against the same file parsed on its own
+    i = 0
+
+    while i < compilation.modules.length():
+        let module = compilation.modules[i]
+
+        if module->parsed and not parsed_the_same_alone(module):
+            println("--- parsed alone: ${module->name} differs from the tree the loop built")
+
+        i += 1
+
+    println("--- parsed alone: every module matches")
+
+    # an imported module knows itself by its canonical path and the entry by
+    # the path it was given, so both spellings of the case are taken out
+    let text = compilation.text_of_diagnostics()
+
+    text = without(text, base + String("/"))
+    text = without(text, directory + String("/"))
+
+    if not text.is_empty():
+        println("diagnostics:")
+        print(text)
+
+    return 0
+
+def print_module : void
+    @compilation : Compilation*
+    @index : i32
+    @base : String
+
+    let module = compilation->modules[index]
+    let query : AstQuery
+    let shown : String = "<no file>"
+
+    if not module->source_file.path.is_empty():
+        shown = relative_to(canonical(module->source_file.path), base)
+
+    println("    ${index} ${shown_name(module)}  ${shown}")
+
+    if not module->parsed:
+        println("        did not parse")
+        return
+
+    query.set_module(module)
+
+    for node in query.get_imports():
+        print("        imports ${query.get_import_name(node)}")
+
+        if query.is_star_import(node):
+            print(".*")
+
+        println()
+
+    for dependency in module->dependencies:
+        print("        depends on ${dependency.module} ${shown_name(compilation->modules[dependency.module])}")
+
+        if not dependency.alias.is_empty():
+            print(" as ${dependency.alias}")
+
+        println()
+
+    print_declarations(&query, query.get_functions())
+    print_declarations(&query, query.get_classes())
+    print_declarations(&query, query.get_structs())
+    print_declarations(&query, query.get_enums())
+    print_declarations(&query, query.get_unions())
+
+def print_declarations : void
+    @query : AstQuery*
+    @nodes : Array<i32>
+
+    for node in nodes:
+        println("        declares ${query->get_declaration_name(node)}")
+
+def shown_name : String
+    @module : Module*
+
+    if module->name.is_empty():
+        return "<unnamed>"
+
+    return module->name
+
+# What a suite of single files cannot ask: whether the fifth file came out
+# otherwise because four were parsed before it
+def parsed_the_same_alone : bool
+    @module : Module*
+
+    let alone : Module
+    let scanner : Scanner
+    let parser : Parser
+
+    scanner.set_module(&alone)
+
+    if not scanner.get_tokens(module->source_file.path.text()):
+        return false
+
+    if alone.logger.has_errors():
+        return false
+
+    parser.set_module(&alone)
+    parser.parse()
+
+    return same_tree(&alone, alone.ast.root, module, module->ast.root)
+
+# the node, what is under it and what is beside it: the shape, the kinds and
+# the text
+def same_tree : bool
+    @left : Module*
+    @a : i32
+    @right : Module*
+    @b : i32
+
+    while a != 0 and b != 0:
+        let one = left->ast.node(a)
+        let other = right->ast.node(b)
+
+        if one.kind != other.kind:
+            return false
+
+        if left->token_value(one.token) != right->token_value(other.token):
+            return false
+
+        if not same_tree(left, one.children, right, other.children):
+            return false
+
+        a = one.sibling
+        b = other.sibling
+
+    return a == 0 and b == 0
+
+# the text with every 'part' taken out of it
+def without : String
+    @text : String
+    @part : String
+
+    let made : String
+    let i = 0
+
+    while i < text.length():
+        if slice_is(text, i, part):
+            i += part.length()
+        else:
+            made.append(text[i])
+            i += 1
+
+    return made
+
+def slice_is : bool
+    @text : String&
+    @from : i32
+    @part : String&
+
+    if from + part.length() > text.length():
+        return false
+
+    let i = 0
+
+    while i < part.length():
+        if text[from + i] != part[i]:
+            return false
+
+        i += 1
+
+    return true

@@ -10,10 +10,13 @@
 #   tests/scanner   build/dump_tokens      the token stream, diagnostics first
 #   tests/parser    build/parse_and_print  the diagnostics, the source printed
 #                                          back, the tree, and the round trip
+#   tests/ast_query      build/query_declarations  what a file declares
+#   tests/module_finder  build/find_modules        what an import resolves to
+#   tests/compilation    build/build_modules       the module graph
 #
 # Each suite runs from its own directory and names a case 'cases/<name>.hd',
-# because that is how its goldens were written: a diagnostic quotes the path
-# it was given.
+# or 'cases/<name>' where a case is a directory, because that is how its
+# goldens were written: a diagnostic quotes the path it was given.
 #
 # Exits 0 if everything passed, 1 otherwise.
 set -u
@@ -59,13 +62,38 @@ mkdir -p "$build"
 passed=0
 failed=0
 
-# suite <name> <tool> <takes a reprint path>
+# The cases of tests/compilation whose diagnostics come from a phase after the
+# module loop, which is not written in Haard yet. Each is compared with its
+# golden up to the diagnostics, and has to print none: the day the phase is
+# written the case fails here, and its name comes off this list
+later=" a_module_named_like_the_runtimes_is_not_it \
+the_runtime_comes_after_the_program \
+the_same_sources_checked_in_full "
+
+golden_of() {
+    if [ "$1" = compilation ] && [[ "$later" == *" $2 "* ]]; then
+        sed '/^diagnostics:$/,$d' "expected/$2.txt"
+    else
+        cat "expected/$2.txt"
+    fi
+}
+
+# suite <name> <tool> <file, reprint or directory>
+#
+#   file        a case is a .hd, and the tool is given it
+#   reprint     and a path to write the printed source to
+#   directory   a case is a directory
 suite() {
     local name=$1
     local tool=$bootstrap/build/$2
-    local reprint=$3
+    local shape=$3
     local oracle=$bootstrap/../tests/$name
     local cases=("$oracle"/cases/*.hd)
+
+    if [ "$shape" = directory ]; then
+        cases=("$oracle"/cases/*/)
+    fi
+
     local total=${#cases[@]}
     local done=0
 
@@ -83,7 +111,9 @@ suite() {
         case_name=$(basename "$case" .hd)
         done=$((done + 1))
 
-        if [ "$reprint" = yes ]; then
+        if [ "$shape" = directory ]; then
+            got=$(timeout 5 "$tool" "cases/$case_name" 2>&1)
+        elif [ "$shape" = reprint ]; then
             got=$(timeout 5 "$tool" "cases/$case_name.hd" \
                   "$build/$case_name.reprint.hd" 2>&1)
         else
@@ -99,7 +129,7 @@ suite() {
             continue
         fi
 
-        if ! difference=$(diff -u "expected/$case_name.txt" \
+        if ! difference=$(diff -u <(golden_of "$name" "$case_name") \
                               <(printf '%s\n' "$got")); then
             printf '[%3d/%d] %sFAIL%s  %s\n' "$done" "$total" "$red" "$reset" \
                 "$case_name"
@@ -116,8 +146,11 @@ suite() {
     cd "$bootstrap" || exit 1
 }
 
-suite scanner dump_tokens no
-suite parser parse_and_print yes
+suite scanner dump_tokens file
+suite parser parse_and_print reprint
+suite ast_query query_declarations file
+suite module_finder find_modules directory
+suite compilation build_modules directory
 
 echo
 

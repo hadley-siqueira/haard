@@ -1,0 +1,219 @@
+# hdc.ast_query.ast_query -- read-only questions about what a module declares.
+#
+# The twin of src/haard/ast_query/, with the questions asked so far: the
+# imports, the declarations and their names. The rest arrive with the phases
+# that ask them. Every answer assumes the tree parsed clean.
+import hdc.ast.ast_node
+import hdc.module.module
+
+class AstQuery:
+    module : Module*
+
+    def init : void
+        module = null
+
+    def set_module : void
+        @where : Module*
+
+        module = where
+
+    def get_imports : Array<i32>
+        return collect(AstNodeKind.Import, AstNodeKind.Import)
+
+    def get_functions : Array<i32>
+        return collect(AstNodeKind.Function, AstNodeKind.Function)
+
+    def get_classes : Array<i32>
+        return collect(AstNodeKind.Class, AstNodeKind.Class)
+
+    def get_structs : Array<i32>
+        return collect(AstNodeKind.Struct, AstNodeKind.Struct)
+
+    def get_enums : Array<i32>
+        return collect(AstNodeKind.Enum, AstNodeKind.Enum)
+
+    def get_unions : Array<i32>
+        return collect(AstNodeKind.Union, AstNodeKind.Union)
+
+    # in one pass, so a 'const' between two 'let' comes back between them
+    def get_global_variables : Array<i32>
+        return collect(AstNodeKind.LetDeclaration, AstNodeKind.ConstDeclaration)
+
+    # 'import a.b.*' is named "a.b": the star is not a segment of the name
+    def get_import_name : String
+        @node : i32
+
+        let name : String
+        let child = first_child(find_child(node, AstNodeKind.ImportPath))
+
+        while child != 0:
+            if kind_of(child) == AstNodeKind.ImportPathSegment:
+                if not name.is_empty():
+                    name.append('.')
+
+                name.append(text_of(child))
+
+            child = sibling_of(child)
+
+        return name
+
+    def is_star_import : bool
+        @node : i32
+
+        let path = find_child(node, AstNodeKind.ImportPath)
+
+        return find_child(path, AstNodeKind.ImportAll) != 0
+
+    # the span a diagnostic about the import underlines: from its first
+    # segment to the end of its last, the dots too
+    def get_import_offset : i32
+        @node : i32
+
+        return module->token(token_of(import_segment(node, false))).offset
+
+    def get_import_length : i32
+        @node : i32
+
+        let last = token_of(import_segment(node, true))
+        let end = module->token(last).offset + module->token(last).length
+
+        return end - get_import_offset(node)
+
+    # empty when the import has no 'as'
+    def get_import_alias : String
+        @node : i32
+
+        let alias = find_child(node, AstNodeKind.ImportAlias)
+
+        if alias == 0:
+            return String()
+
+        return text_of(alias)
+
+    def get_members : Array<i32>
+        @declaration : i32
+
+        let members : Array<i32>
+        let body = find_child(declaration, AstNodeKind.TypeBody)
+
+        if body == 0:
+            return members
+
+        let member = first_child(body)
+
+        while member != 0:
+            # 'pass' fills an empty body and declares nothing
+            if kind_of(member) != AstNodeKind.Pass:
+                members.add(member)
+
+            member = sibling_of(member)
+
+        return members
+
+    # one name, or several when a tuple target takes a value apart
+    def get_binding_names : Array<String>
+        @statement : i32
+
+        let names : Array<String>
+        let binding = find_child(statement, AstNodeKind.Binding)
+        let target = first_child(find_child(binding, AstNodeKind.BindingName))
+
+        if target == 0:
+            return names
+
+        if kind_of(target) != AstNodeKind.Tuple:
+            names.add(text_of(target))
+
+            return names
+
+        let child = first_child(target)
+
+        while child != 0:
+            names.add(text_of(child))
+            child = sibling_of(child)
+
+        return names
+
+    # The name hangs two levels down: a BindingName carries no token of its
+    # own, it wraps the Identifier that does
+    def get_declaration_name : String
+        @declaration : i32
+
+        let name = find_child(declaration, AstNodeKind.BindingName)
+        let identifier = find_child(name, AstNodeKind.Identifier)
+
+        if identifier == 0:
+            return String()
+
+        return text_of(identifier)
+
+    def collect : Array<i32>
+        @first : AstNodeKind
+        @second : AstNodeKind
+
+        let found : Array<i32>
+        let node = first_child(module->ast.root)
+
+        while node != 0:
+            if kind_of(node) == first or kind_of(node) == second:
+                found.add(node)
+
+            node = sibling_of(node)
+
+        return found
+
+    # the first child of that kind, 0 when there is none: an optional part of
+    # a rule is absent from the tree, so 0 is an answer and not a failure
+    def find_child : i32
+        @above : i32
+        @kind : AstNodeKind
+
+        let node = first_child(above)
+
+        while node != 0 and kind_of(node) != kind:
+            node = sibling_of(node)
+
+        return node
+
+    def import_segment : i32
+        @node : i32
+        @last : bool
+
+        let child = first_child(find_child(node, AstNodeKind.ImportPath))
+        let found = 0
+
+        while child != 0:
+            if kind_of(child) == AstNodeKind.ImportPathSegment:
+                found = child
+
+                if not last:
+                    break
+
+            child = sibling_of(child)
+
+        return found
+
+    def text_of : String
+        @node : i32
+
+        return module->token_value(token_of(node))
+
+    def kind_of : AstNodeKind
+        @node : i32
+
+        return module->ast.node(node).kind
+
+    def token_of : i32
+        @node : i32
+
+        return module->ast.node(node).token
+
+    def first_child : i32
+        @node : i32
+
+        return module->ast.node(node).children
+
+    def sibling_of : i32
+        @node : i32
+
+        return module->ast.node(node).sibling

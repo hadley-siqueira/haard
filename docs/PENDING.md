@@ -35,7 +35,7 @@ against `**`* (record 0057 amended), and *a class value given to a `T&` of
 its base is copied on the C++ path* (fixed in `Emitter::emit_conversion`,
 case `a_derived_class_is_its_base_by_reference`).
 
-## Where we stopped (2026-12-21)
+## Where we stopped (2026-12-22)
 
 The assembler and the runtime of record 0084 are built, in `toolchain/`, x86-64 only (steps 1
 and 2 of the record's order), and in `make check`. Step 3, the back end in `hdc`, is built
@@ -51,8 +51,9 @@ The file system the bootstrap lacked is built (record 0085, 2026-12-18): five na
 `std.file` asks the disk, `std.path` works on a path as text, on all three paths.
 Record 0084's bootstrap, steps 2 and 3, is built (2026-12-21): `hdc --emit-asm` compiles
 `hasm`, which assembles itself natively into the same bytes and passes its own suite
-(`toolchain/hasm/tests/bootstrap.sh`, in `make check`). Next, `bootstrap/` (`hdc` in Haard)
-goes on past the parser: its module loop and finder over `std.path` and `std.file`.
+(`toolchain/hasm/tests/bootstrap.sh`, in `make check`). `bootstrap/` (`hdc` in Haard)
+went past the parser on 2026-12-22: `AstQuery`, the finder, the manifests and the module
+loop. Next there, the string table and the symbol table, then the sugar.
 The other choice is a round of the small bugs of section 1.
 
 ## 1. Bugs and gaps: the front end and the C++ path
@@ -120,6 +121,11 @@ The other choice is a round of the small bugs of section 1.
     `let c : i64 = -1` pass: the minus seems to make the literal an `i32` before the call
     asks. Workaround in `toolchain/runtime/allocator.hd`: a typed local. Next to 1.3.
     Found 2026-12-15.
+
+16. **A class holding a fixed array beside something it owns is emitted as C++ g++
+    refuses**: `cells : Array<i32>` and `fixed : i32[2]` in one class give an `m_assign`
+    that writes `this->fixed = other.fixed` (*invalid array assignment*), even in a program
+    that never assigns one. Next to 1.4. Found 2026-12-22.
 
 ## 2. Decided, not built
 
@@ -207,6 +213,12 @@ The other choice is a round of the small bugs of section 1.
    `weakly_canonical`, sees one. Resolving one needs a native for `readlink`.
 2. **`__fs_next_entry` reads no type from the directory**: `std.file` asks `__fs_stat`
    of each name a caller wants to know about, one system call a name.
+
+3. **Three cases of `tests/compilation` are compared up to their diagnostics**, which come
+   from phases not written in Haard yet; `bootstrap/tests/run.sh` names them in `later`,
+   and each fails there the day its phase prints something.
+4. **A dependency's alias is kept as text**, where the C++ one interns it: waits for the
+   string table.
 
 ## 7. The agenda (`docs/design/README.md`)
 

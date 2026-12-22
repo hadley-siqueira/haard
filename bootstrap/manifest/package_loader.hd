@@ -1,0 +1,104 @@
+# hdc.manifest.package_loader -- the roots of a program, read from manifests.
+#
+# The twin of src/haard/manifest/package_loader.cpp: the program's manifest
+# and, through its path dependencies, that of every library it reaches. What
+# it fills the finder with is what a table would have said.
+import std.path
+import hdc.manifest.manifest
+import hdc.module_finder.module_finder
+
+class PackageLoader:
+    error : String
+
+    # the root of each manifest read, by its directory: a library reached
+    # twice is one root, and two that need each other stop
+    packages : Hash<String, i32>
+
+    # false leaves the finder empty and the reason in 'error', which holds a
+    # manifest's diagnostics as text
+    def load : bool
+        @finder : ModuleFinder*
+        @file : String
+
+        let manifest : Manifest
+
+        finder->clear()
+
+        if not manifest.load(file):
+            take(&manifest)
+            return false
+
+        # the program's own root first
+        let root = intern(finder, file)
+
+        if root == INVALID_ROOT:
+            finder->clear()
+            return false
+
+        # and only the program's prelude is asked (record 0033)
+        let i = 0
+
+        while i < manifest.prelude.length():
+            let written = manifest.prelude[i]
+
+            if not finder->give_everyone(root, written):
+                error = "${file}: the prelude asks for '${written}', and nothing of that name is in view"
+                finder->clear()
+                return false
+
+            i += 1
+
+        return true
+
+    # one manifest and everything it reaches, or INVALID_ROOT
+    def intern : i32
+        @finder : ModuleFinder*
+        @file : String
+
+        let key = parent(canonical(file))
+
+        if packages.has(key):
+            return packages[key]
+
+        let manifest : Manifest
+
+        if not manifest.load(file):
+            take(&manifest)
+            return INVALID_ROOT
+
+        let root = finder->open_root(manifest.name, manifest.directory)
+
+        # before the dependencies, so one that reaches itself finds this root
+        packages.add(key, root)
+
+        let i = 0
+
+        while i < manifest.dependencies.length():
+            let wanted = manifest.dependencies[i]
+
+            if wanted.path.is_empty():
+                error = "${file}: '${wanted.name}' is asked for by version, and there is nowhere for versions to live yet -- write a path"
+                return INVALID_ROOT
+
+            # relative to the manifest that wrote it
+            let there = join(manifest.directory, wanted.path)
+            let target = intern(finder, join(there, "haard.pkg"))
+
+            if target == INVALID_ROOT:
+                return INVALID_ROOT
+
+            if not finder->see(root, wanted.name, target):
+                error = "${file}: '${wanted.name}' is asked for twice"
+                return INVALID_ROOT
+
+            i += 1
+
+        return root
+
+    def take : void
+        @manifest : Manifest*
+
+        error = manifest->error
+
+        if error.is_empty():
+            error = manifest->module.logger.text_of_all()

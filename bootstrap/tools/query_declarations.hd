@@ -1,0 +1,83 @@
+# hdc.tools.query_declarations -- what one file declares.
+#
+# The twin of tests/ast_query/query.cpp, and its output is the same byte for
+# byte. A file that does not parse prints its diagnostics and nothing else.
+import hdc.module.module
+import hdc.scanner.scanner
+import hdc.parser.parser
+import hdc.ast_query.ast_query
+
+def main : i32
+    @args : String[]
+
+    if args.length() < 2:
+        println("usage: query_declarations <file.hd>")
+        return 2
+
+    let module : Module
+    let scanner : Scanner
+    let parser : Parser
+    let query : AstQuery
+
+    scanner.set_module(&module)
+    parser.set_module(&module)
+    query.set_module(&module)
+
+    if not scanner.get_tokens(args[1].text()):
+        println("query_declarations: cannot read ${args[1]}")
+        return 2
+
+    if not module.logger.has_errors():
+        parser.parse()
+
+    if module.logger.has_errors():
+        module.logger.print_all()
+        return 0
+
+    println("imports:")
+
+    for node in query.get_imports():
+        print("  ${query.get_import_name(node)}")
+
+        if query.is_star_import(node):
+            print(" (star)")
+
+        let alias = query.get_import_alias(node)
+
+        if not alias.is_empty():
+            print(" as ${alias}")
+
+        println()
+
+    print_names("functions", &query, query.get_functions(), false)
+    print_names("classes", &query, query.get_classes(), true)
+    print_names("structs", &query, query.get_structs(), true)
+    print_names("enums", &query, query.get_enums(), true)
+    print_names("unions", &query, query.get_unions(), true)
+
+    println("global variables:")
+
+    for node in query.get_global_variables():
+        print("  ${query.text_of(node)}")
+
+        for name in query.get_binding_names(node):
+            print(" ${name}")
+
+        println()
+
+    return 0
+
+def print_names : void
+    @title : char*
+    @query : AstQuery*
+    @nodes : Array<i32>
+    @with_members : bool
+
+    println("${title}:")
+
+    for node in nodes:
+        println("  ${query->get_declaration_name(node)}")
+
+        if with_members:
+            for member in query->get_members(node):
+                println("    member ${query->get_declaration_name(member)}")

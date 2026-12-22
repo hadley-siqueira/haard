@@ -1,0 +1,226 @@
+# hdc.manifest.manifest -- what a library says about itself, its 'haard.pkg'.
+#
+# The twin of src/haard/manifest/manifest.cpp. A manifest is a Haard literal
+# (record 0044), so the scanner and the parser that read it are the
+# language's own, and what is wrong with one is a diagnostic with a caret.
+import std.path
+import hdc.ast.ast_node
+import hdc.module.module
+import hdc.scanner.scanner
+import hdc.parser.parser
+
+# one thing a library needs: a name, and exactly one of the other two
+class Requirement:
+    name : String
+    path : String
+    version : String
+
+# Good for one 'load': the module it reads into is its own
+class Manifest:
+    module : Module
+
+    # what has no caret: a file that is not there
+    error : String
+
+    # where the manifest sits, which its relative paths are relative to
+    directory : String
+
+    name : String
+    version : String
+    dependencies : Array<Requirement>
+    prelude : Array<String>
+
+    def load : bool
+        @file : String
+
+        let scanner : Scanner
+        let parser : Parser
+
+        directory = parent(file)
+
+        # a bare 'haard.pkg' is in the working directory, and a root at the
+        # empty path would cover no file
+        if directory.is_empty():
+            directory = "."
+
+        scanner.set_module(&module)
+
+        if not scanner.get_tokens(file.text()):
+            error = "Failed to open file: ${file}"
+            return false
+
+        if module.logger.has_errors():
+            return false
+
+        parser.set_module(&module)
+
+        let node = parser.parse_value()
+
+        if module.logger.has_errors():
+            return false
+
+        read(node)
+
+        return not module.logger.has_errors()
+
+    # A key nobody knows is a mistake and not something to carry along. 'tool'
+    # is the one not read: it is reserved for whoever keeps settings here
+    def read : void
+        @node : i32
+
+        if node == 0:
+            return
+
+        if kind_of(node) != AstNodeKind.Hash:
+            report(node, "a manifest is one record, and it opens with '{'")
+            return
+
+        let pair = first_child(node)
+
+        while pair != 0:
+            if kind_of(pair) == AstNodeKind.HashPair:
+                let key = key_of(pair)
+                let value = sibling_of(first_child(pair))
+
+                if key == String("name"):
+                    name = text_of(value)
+                elif key == String("version"):
+                    version = text_of(value)
+                elif key == String("dependencies"):
+                    read_dependencies(value)
+                elif key == String("prelude"):
+                    read_prelude(value)
+                elif key != String("tool"):
+                    report(first_child(pair), "'${key}' is not something a manifest holds")
+
+            pair = sibling_of(pair)
+
+        if name.is_empty():
+            report(node, "a manifest says what it is called: 'name'")
+
+    # a list of records and not a record keyed by name: two entries may carry
+    # one name, which is one library at two versions
+    def read_dependencies : void
+        @list : i32
+
+        if list == 0:
+            return
+
+        if kind_of(list) != AstNodeKind.List:
+            report(list, "'dependencies' is a list, written with '[' and ']'")
+            return
+
+        let child = first_child(list)
+
+        while child != 0:
+            read_requirement(child)
+            child = sibling_of(child)
+
+    def read_requirement : void
+        @record : i32
+
+        if kind_of(record) != AstNodeKind.Hash:
+            report(record, "a dependency is a record: {name: \"std\", path: \"../std\"}")
+            return
+
+        let wanted : Requirement
+        let pair = first_child(record)
+
+        while pair != 0:
+            if kind_of(pair) == AstNodeKind.HashPair:
+                let key = key_of(pair)
+                let value = sibling_of(first_child(pair))
+
+                if key == String("name"):
+                    wanted.name = text_of(value)
+                elif key == String("path"):
+                    wanted.path = text_of(value)
+                elif key == String("version"):
+                    wanted.version = text_of(value)
+                else:
+                    report(first_child(pair), "'${key}' is not something a dependency holds")
+
+            pair = sibling_of(pair)
+
+        if wanted.name.is_empty():
+            report(record, "a dependency says which name it is imported by")
+            return
+
+        if wanted.path.is_empty() and wanted.version.is_empty():
+            report(record, "'${wanted.name}' says neither a path nor a version")
+            return
+
+        if not wanted.path.is_empty() and not wanted.version.is_empty():
+            report(record, "'${wanted.name}' says both a path and a version, and only one of them can be where it comes from")
+            return
+
+        dependencies.add(wanted)
+
+    def read_prelude : void
+        @list : i32
+
+        if list == 0:
+            return
+
+        if kind_of(list) != AstNodeKind.List:
+            report(list, "'prelude' is a list, written with '[' and ']'")
+            return
+
+        let child = first_child(list)
+
+        while child != 0:
+            let written = text_of(child)
+
+            if not written.is_empty():
+                prelude.add(written)
+
+            child = sibling_of(child)
+
+    # without its quotes, and with no escape taken apart: a path and a module
+    # name hold none
+    def text_of : String
+        @node : i32
+
+        if node == 0:
+            return String()
+
+        if kind_of(node) != AstNodeKind.StringLiteral:
+            report(node, "this is written as text, in quotes")
+            return String()
+
+        let written = module.token_value(module.ast.node(node).token)
+
+        return slice(written, 1, written.length() - 1)
+
+    def key_of : String
+        @pair : i32
+
+        let key = first_child(pair)
+
+        if key == 0:
+            return String()
+
+        return module.token_value(module.ast.node(key).token)
+
+    def report : void
+        @node : i32
+        @message : String
+
+        let token = module.token(module.ast.node(node).token)
+
+        module.logger.error(token.offset, token.length, message)
+
+    def kind_of : AstNodeKind
+        @node : i32
+
+        return module.ast.node(node).kind
+
+    def first_child : i32
+        @node : i32
+
+        return module.ast.node(node).children
+
+    def sibling_of : i32
+        @node : i32
+
+        return module.ast.node(node).sibling

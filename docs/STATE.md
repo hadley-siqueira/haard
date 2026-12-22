@@ -74,7 +74,12 @@ a **reference** to an owning class was shallow (both record 0031, amended),
 and `--pkg haard.pkg` without a directory covered no file. And one question it
 raised, answered the same day as record 0062: `let x = xs[i]` bound a
 **reference**, and now it is a **copy**, as C++'s `auto` is -- a reference is
-`let x : T& = ...`, and a `for x in` variable stays one. See
+`let x : T& = ...`, and a `for x in` variable stays one. Since 2026-12-22 it
+also has the **module loop**: `AstQuery`, `ModuleFinder`, the manifests and
+`Compilation`, judged by `tests/ast_query`, `tests/module_finder` and
+`tests/compilation` (52 cases more, 3 of them up to the diagnostics of phases
+not written yet). That found one more bug in `hdc`, fixed: `for x in f()`
+walked a value that had already ended (record 0040, amended). See
 `bootstrap/README.md`.
 
 **A tuple is a struct the compiler writes**, since 2026-10-07 -- record 0067,

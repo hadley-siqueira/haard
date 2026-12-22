@@ -1,6 +1,6 @@
 # How the bootstrap becomes binaries, written out so it can be read.
 #
-#   make           build build/dump_tokens and build/parse_and_print
+#   make           build every tool of tools/ into build/
 #   make test      build them and run them against the C++ compiler's goldens
 #   make cpp       stop after the C++, to look at it
 #   make table     build with roots.tbl instead of the manifest, and check the
@@ -29,7 +29,7 @@ CXXFLAGS ?= -std=c++17 -funsigned-char -ffp-contract=off -ftrivial-auto-var-init
 # any of them rebuilds -- and hdc itself, since a new compiler is a new program
 SOURCES := $(wildcard */*.hd) $(wildcard ../std/*.hd) haard.pkg
 
-TOOLS := dump_tokens parse_and_print
+TOOLS := dump_tokens parse_and_print query_declarations find_modules build_modules
 
 .PHONY: all test cpp table clean
 

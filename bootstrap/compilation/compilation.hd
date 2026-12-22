@@ -1,0 +1,275 @@
+# hdc.compilation.compilation -- the module loop: the entry file, and every
+# module it reaches.
+#
+# The twin of src/haard/compilation/, as far as the phases written in Haard
+# go: scan, parse, follow the imports. The sugar, the symbols, the types and
+# the checks take their places in 'build' as they are written, and so does the
+# support package (docs/PENDING.md, 2.4).
+import hdc.module.module
+import hdc.scanner.scanner
+import hdc.parser.parser
+import hdc.ast_query.ast_query
+import hdc.module_finder.module_finder
+import hdc.manifest.package_loader
+
+class Compilation:
+    finder : ModuleFinder
+    query : AstQuery
+    has_table : bool
+    error : String
+
+    # each on the heap, because a phase holds a Module's address while an
+    # import makes this list grow
+    modules : Array<Module*>
+    paths : Array<String>
+
+    # a module by its canonical path, which is its identity; the path kept
+    # above is the one that was passed
+    by_path : Hash<String, i32>
+
+    runtime_root : i32
+    runtime_directory : String
+    parsing_only : bool
+
+    def init : void
+        has_table = false
+        runtime_root = INVALID_ROOT
+        parsing_only = false
+
+    def destroy : void
+        let i = 0
+
+        while i < modules.length():
+            delete modules[i]
+            i += 1
+
+    def set_roots : bool
+        @table : String
+
+        has_table = finder.load(table)
+
+        if not has_table:
+            error = finder.error
+
+        return has_table
+
+    def set_package : bool
+        @file : String
+
+        let packages : PackageLoader
+
+        has_table = packages.load(&finder, file)
+
+        if not has_table:
+            error = packages.error
+
+        return has_table
+
+    def set_runtime : void
+        @directory : String
+
+        runtime_root = finder.open_root("runtime", directory)
+        runtime_directory = directory
+
+    def stop_after_parsing : void
+        parsing_only = true
+
+    def build : bool
+        @entry : String
+
+        let root = INVALID_ROOT
+
+        if has_table and not entry.is_empty():
+            root = finder.root_of_file(entry)
+
+            if root == INVALID_ROOT:
+                error = "${entry}: no root block of the table covers this file"
+                return false
+
+        # found first and interned after the entry, so module 0 is still the
+        # program's
+        let runtime : FindResult
+
+        if runtime_root != INVALID_ROOT:
+            runtime = finder.find_all(runtime_root, "runtime")
+
+            if runtime.files.is_empty():
+                error = "the runtime has no module in ${runtime_directory}"
+                return false
+
+        if not entry.is_empty():
+            intern(entry, root)
+
+        let i = 0
+
+        while i < runtime.files.length():
+            intern(runtime.files[i], runtime_root)
+            i += 1
+
+        # The list grows while it is walked, and that is the loop: what an
+        # import reached is appended and visited in its turn
+        i = 0
+
+        while i < modules.length():
+            load(i)
+
+            if not parsing_only and modules[i]->parsed:
+                resolve_imports(i)
+
+            i += 1
+
+        return not has_errors()
+
+    def has_errors : bool
+        if not error.is_empty():
+            return true
+
+        let i = 0
+
+        while i < modules.length():
+            if modules[i]->logger.has_errors():
+                return true
+
+            i += 1
+
+        return false
+
+    def text_of_diagnostics : String
+        let text : String
+        let i = 0
+
+        while i < modules.length():
+            text.append(modules[i]->logger.text_of_all())
+            i += 1
+
+        return text
+
+    def intern : i32
+        @path : String
+        @root : i32
+
+        let key = whole(path)
+
+        if by_path.has(key):
+            return by_path[key]
+
+        let module = new Module()
+        let index = modules.length()
+
+        module->root = root
+
+        if root != INVALID_ROOT:
+            module->name = finder.module_name_of_file(root, path)
+
+        modules.add(module)
+        paths.add(path)
+        by_path.add(key, index)
+
+        return index
+
+    def load : void
+        @index : i32
+
+        let scanner : Scanner
+        let parser : Parser
+        let module = modules[index]
+
+        scanner.set_module(module)
+
+        # the finder saw every imported file, so this is the entry file or one
+        # that went away since, and neither has an offset to point at
+        if not scanner.get_tokens(paths[index].text()):
+            error = "Failed to open file: ${paths[index]}"
+            return
+
+        if module->logger.has_errors():
+            return
+
+        parser.set_module(module)
+        parser.parse()
+
+        module->parsed = not module->logger.has_errors()
+
+    def resolve_imports : void
+        @index : i32
+
+        let module = modules[index]
+
+        if module->root == INVALID_ROOT:
+            return
+
+        query.set_module(module)
+
+        let imports = query.get_imports()
+        let i = 0
+
+        while i < imports.length():
+            resolve_import(module, imports[i])
+            i += 1
+
+        add_prelude(index)
+
+    # Every dependency is added in the order the source wrote its import, and
+    # a star's files sorted: record 0009 resolves a bare name by that order
+    def resolve_import : void
+        @module : Module*
+        @node : i32
+
+        let name = query.get_import_name(node)
+        let alias = query.get_import_alias(node)
+        let star = query.is_star_import(node)
+        let result : FindResult
+
+        if star:
+            result = finder.find_all(module->root, name)
+        else:
+            result = finder.find(module->root, name)
+
+        if result.status == FindStatus.NoRoot:
+            report(module, node, "the root '${finder.roots[module->root].name}' has no entry named '${first_segment(name)}'")
+            return
+
+        if result.status == FindStatus.NoFile:
+            if star:
+                report(module, node, "there is no directory ${result.path}")
+            else:
+                report(module, node, "there is no file ${result.path}")
+
+            return
+
+        # the file belongs to ITS root and not to this one, or zip 1.0's own
+        # imports would resolve inside whoever imported it
+        if not star:
+            module->add_dependency(intern(result.path, result.root), alias)
+            return
+
+        let i = 0
+
+        while i < result.files.length():
+            module->add_dependency(intern(result.files[i], result.root), alias)
+            i += 1
+
+    # what the table gives every module, the runtime's own apart (record 0033)
+    def add_prelude : void
+        @index : i32
+
+        if runtime_root != INVALID_ROOT and modules[index]->root == runtime_root:
+            return
+
+        let i = 0
+
+        while i < finder.prelude.length():
+            let target = intern(finder.prelude[i].path, finder.prelude[i].root)
+
+            # a module of the prelude is not given itself, nor one twice
+            if target != index and not modules[index]->depends_on(target):
+                modules[index]->add_dependency(target, String())
+
+            i += 1
+
+    def report : void
+        @module : Module*
+        @node : i32
+        @message : String
+
+        module->logger.error(query.get_import_offset(node), query.get_import_length(node), message)

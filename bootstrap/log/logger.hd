@@ -37,6 +37,12 @@ class Logger:
         return logs.length() > 0
 
     def print_all : void
+        print(text_of_all())
+
+    # what 'print_all' prints, for a caller that has somewhere else to put it
+    def text_of_all : String
+        let out : String
+
         # by offset, and stable, so that the diagnostics of a phase that walks
         # the file out of order still read top to bottom
         let i = 1
@@ -57,13 +63,16 @@ class Logger:
         i = 0
 
         while i < logs.length():
-            print_one(logs[i])
+            write_one(out, logs[i])
             i += 1
 
-    def print_one : void
+        return out
+
+    def write_one : void
+        @out : String&
         @log : Log&
 
-        println("error: ${log.message}")
+        out.append("error: ${log.message}\n")
 
         if source == null:
             return
@@ -76,13 +85,13 @@ class Logger:
         let gutter = spaces(number.length())
 
         # rustc's alignment: the arrow sits one column left of the bar
-        println("${gutter}--> ${source->path}:${at.line}:${at.column}")
+        out.append("${gutter}--> ${source->path}:${at.line}:${at.column}\n")
 
         let text = source->line_text(at.line)
 
-        println("${gutter} |")
-        println("${at.line} | ${text}")
-        print("${gutter} | ")
+        out.append("${gutter} |\n")
+        out.append("${at.line} | ${text}\n")
+        out.append("${gutter} | ")
 
         # the padding copies the tabs of the line instead of guessing how wide
         # they are, so the caret lands under the right character anywhere
@@ -92,9 +101,9 @@ class Logger:
         while i < text.length() and seen + 1 < at.column:
             if not is_continuation(text.at(i)):
                 if text.at(i) == '\t':
-                    print('\t')
+                    out.append('\t')
                 else:
-                    print(' ')
+                    out.append(' ')
 
                 seen += 1
 
@@ -124,7 +133,8 @@ class Logger:
             line.append('^')
             carets -= 1
 
-        println(line)
+        out.append(line)
+        out.append('\n')
 
 def spaces : String
     @count : i32

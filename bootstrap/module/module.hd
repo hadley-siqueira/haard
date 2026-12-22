@@ -9,7 +9,26 @@ import hdc.source.source_file
 import hdc.log.logger
 import hdc.ast.ast
 
+# One module this one sees, as an index into the compilation's list. The alias
+# is empty when the import has no 'as'; the C++ one interns it, and here it is
+# the text until there is a string table
+class Dependency:
+    module : i32
+    alias : String
+
 class Module:
+    # the dotted name and the root it was found in: none and -1 for a file
+    # compiled with no table
+    name : String
+    root : i32
+
+    # in the order the source wrote the imports
+    dependencies : Array<Dependency>
+
+    # Whether there is a tree. Not the same as having no errors: an import
+    # that reached nothing is logged against a module that parsed
+    parsed : bool
+
     source_file : SourceFile
     tokens : Array<Token>
     logger : Logger
@@ -31,6 +50,8 @@ class Module:
     def init : void
         logger.source = &source_file
         eof.kind = TokenKind.Eof
+        root = -1
+        parsed = false
 
         # no synthetic token yet, and every real index is below this
         first_synthetic = 2147483647
@@ -80,3 +101,26 @@ class Module:
         synthetic_text.add(text)
 
         return first_synthetic + synthetic_text.length() - 1
+
+    def add_dependency : void
+        @index : i32
+        @alias : String
+
+        let made : Dependency
+
+        made.module = index
+        made.alias = alias
+        dependencies.add(made)
+
+    def depends_on : bool
+        @index : i32
+
+        let i = 0
+
+        while i < dependencies.length():
+            if dependencies[i].module == index:
+                return true
+
+            i += 1
+
+        return false

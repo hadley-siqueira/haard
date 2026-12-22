@@ -1,0 +1,610 @@
+# hdc.module_finder.module_finder -- an import, turned into a file path.
+#
+# The twin of src/haard/module_finder/, in the same order. It opens no source,
+# logs nothing and reads no environment: a bad table is 'false' and a message,
+# and an import that reaches nothing is a FindResult its caller words.
+#
+# A path is a String here (record 0085). One that is compared is canonical,
+# and canonical is lexical: two paths to one file through a symbolic link are
+# two files, where the C++ one sees one (docs/PENDING.md, 6.1).
+import std.path
+import hdc.source.source_file
+
+# a file no block covers, and a name a block does not see
+const INVALID_ROOT : i32 = -1
+
+enum FindStatus:
+    Found
+
+    # the first segment names nothing the importing root can see: the table
+    # is what is wrong
+    NoRoot
+
+    # the entry is there and nothing is at the end of it: the source is
+    NoFile
+
+class FindResult:
+    status : FindStatus
+
+    # the file, or the directory a star listed
+    path : String
+
+    # a star's files, sorted; empty for a plain import
+    files : Array<String>
+
+    # the root the FOUND file belongs to, never the importing one
+    root : i32
+
+    def init : void
+        status = FindStatus.NoRoot
+        root = INVALID_ROOT
+
+# one import the table gives every module, resolved (record 0033)
+class PreludeImport:
+    path : String
+    root : i32
+
+# one block of the table: a root, and what it can see, itself included
+class Root:
+    name : String
+    path : String
+    visible_names : Array<String>
+    visible_roots : Array<i32>
+
+# a dependency line kept for the second pass
+class PendingDependency:
+    block : i32
+    name : String
+    text : String
+    path : String
+    line : i32
+
+# and a prelude entry
+class PendingImport:
+    name : String
+    line : i32
+
+class ModuleFinder:
+    roots : Array<Root>
+
+    # the table as it was given, for the messages
+    table_name : String
+    error : String
+    block : i32
+
+    # a Root with no path, INVALID_ROOT when the table has no such block
+    prelude_block : i32
+    prelude : Array<PreludeImport>
+
+    def init : void
+        block = INVALID_ROOT
+        prelude_block = INVALID_ROOT
+
+    # Two passes: a dependency names a path whose block may come later in the
+    # file, and two roots may see each other
+    def load : bool
+        @table : String
+
+        clear()
+        table_name = table
+
+        let source : SourceFile
+
+        if not source.open(table.text()):
+            error = "${table}: cannot open the roots table"
+            return false
+
+        # a relative path is relative to the table, never to where hdc runs
+        let directory = parent(table)
+        let pending : Array<PendingDependency>
+        let imports : Array<PendingImport>
+        let number = 1
+
+        while number <= source.line_starts.length():
+            let line = source.line_text(number)
+            let text = trim(line)
+
+            # a comment is a whole line, because a path may hold a '#'
+            if not text.is_empty() and text[0] != '#':
+                if not read_line(line, text, number, directory, pending, imports):
+                    return false
+
+            number += 1
+
+        let i = 0
+
+        while i < pending.length():
+            let wanted = pending[i]
+            let target = block_with_path(wanted.path)
+
+            if target == INVALID_ROOT:
+                return fail(wanted.line, "'${wanted.text}' names a directory that has no root block")
+
+            if not add_visible(wanted.block, wanted.name, target, wanted.line):
+                return false
+
+            i += 1
+
+        # only then the prelude, which resolves through those lines
+        return resolve_prelude(imports, directory)
+
+    # indentation is the whole syntax: at column zero a block opens, and
+    # anything indented belongs to the block above it
+    def read_line : bool
+        @line : String&
+        @text : String&
+        @number : i32
+        @directory : String&
+        @pending : Array<PendingDependency>&
+        @imports : Array<PendingImport>&
+
+        if not is_blank(line[0]):
+            return read_header(text, number, directory)
+
+        if starts_with_word(text, "import"):
+            return read_prelude_import(text, number, imports)
+
+        return read_dependency(text, number, directory, pending)
+
+    # The three calls that fill this class without a table: what a manifest
+    # is read into (record 0044)
+    def open_root : i32
+        @name : String
+        @path : String
+
+        let made : Root
+
+        made.name = name
+        made.path = whole(path)
+        made.visible_names.add(name)
+        made.visible_roots.add(roots.length())
+        roots.add(made)
+
+        return roots.length() - 1
+
+    def see : bool
+        @root : i32
+        @name : String
+        @target : i32
+
+        if visible_root(root, name) != INVALID_ROOT:
+            return false
+
+        roots[root].visible_names.add(name)
+        roots[root].visible_roots.add(target)
+
+        return true
+
+    # false when the name reaches no file, which the caller words
+    def give_everyone : bool
+        @root : i32
+        @name : String
+
+        let result = find(root, name)
+
+        if result.status != FindStatus.Found:
+            return false
+
+        add_prelude(result)
+
+        return true
+
+    def clear : void
+        empty_out()
+        error = String()
+        table_name = String()
+
+    def empty_out : void
+        let no_roots : Array<Root>
+        let no_prelude : Array<PreludeImport>
+
+        roots = no_roots
+        prelude = no_prelude
+        block = INVALID_ROOT
+        prelude_block = INVALID_ROOT
+
+    # the longest prefix and not the first, because roots nest
+    def root_of_file : i32
+        @file : String
+
+        let target = names_of(whole(file))
+        let best = INVALID_ROOT
+        let length = 0
+        let i = 0
+
+        while i < roots.length():
+            # a root with no directory claims nothing
+            if not roots[i].path.is_empty():
+                let names = names_of(roots[i].path)
+
+                if starts_with(target, names):
+                    if best == INVALID_ROOT or names.length() > length:
+                        best = i
+                        length = names.length()
+
+            i += 1
+
+        return best
+
+    # 'a.b.c', written inside the root, to a file
+    def find : FindResult
+        @root : i32
+        @name : String
+
+        let result : FindResult
+        let segments = split_name(name)
+        let target = target_of(root, segments)
+
+        if target == INVALID_ROOT:
+            return result
+
+        # with one segment the name does double duty: the library, and the
+        # file inside it
+        let i = 1
+
+        if segments.length() == 1:
+            i = 0
+
+        result.path = under(target, segments, i)
+        result.path.append(".hd")
+        result.status = FindStatus.NoFile
+
+        if is_file(result.path):
+            result.status = FindStatus.Found
+            result.root = target
+
+        return result
+
+    # 'a.b.*' to every .hd directly in the directory, sorted (record 0006)
+    def find_all : FindResult
+        @root : i32
+        @name : String
+
+        let result : FindResult
+        let segments = split_name(name)
+        let target = target_of(root, segments)
+
+        if target == INVALID_ROOT:
+            return result
+
+        # and here no tail is the root directory itself
+        result.path = under(target, segments, 1)
+        result.status = FindStatus.NoFile
+
+        if not is_directory(result.path):
+            return result
+
+        # 'list_directory' gives them in order
+        let names = list_directory(result.path)
+        let i = 0
+
+        while i < names.length():
+            let file = join(result.path, names[i])
+
+            if extension(file) == String(".hd") and is_file(file):
+                result.files.add(file)
+
+            i += 1
+
+        result.status = FindStatus.Found
+        result.root = target
+
+        return result
+
+    # the root's directory and the segments from the i-th on
+    def under : String
+        @root : i32
+        @segments : Array<String>&
+        @from : i32
+
+        let path = roots[root].path
+        let i = from
+
+        while i < segments.length():
+            path = join(path, segments[i])
+            i += 1
+
+        return path
+
+    # app/main.hd under the root ../app is the module app.main
+    def module_name_of_file : String
+        @root : i32
+        @file : String
+
+        let name = roots[root].name
+        let inside = without_extension(relative_to(whole(file), roots[root].path))
+
+        # 'import foobar' and 'import foobar.foobar' name one file, and the
+        # shorter spelling is its name
+        if inside == name:
+            return name
+
+        let segments = names_of(inside)
+        let i = 0
+
+        while i < segments.length():
+            name.append('.')
+            name.append(segments[i])
+            i += 1
+
+        return name
+
+    # 'root <path> = <name>', the name after the LAST '='
+    def read_header : bool
+        @text : String&
+        @line : i32
+        @directory : String&
+
+        if text == String("prelude"):
+            return read_prelude_header(line)
+
+        if not starts_with_word(text, "root"):
+            return fail(line, "expected a root block or an indented dependency")
+
+        let equals = last_of(text, '=', text.length())
+
+        if equals < 0:
+            return fail(line, "a root block needs '= <name>'")
+
+        let written = trim(slice(text, 4, equals))
+        let name = trim(slice(text, equals + 1, text.length()))
+
+        if written.is_empty() or name.is_empty():
+            return fail(line, "a root block is 'root <path> = <name>'")
+
+        let path = whole(join(directory, written))
+        let other = block_with_path(path)
+
+        if other != INVALID_ROOT:
+            return fail(line, "'${written}' is the directory of the root '${roots[other].name}' above")
+
+        block = open_root(name, path)
+
+        return true
+
+    # '<name> -> <path>'
+    def read_dependency : bool
+        @text : String&
+        @line : i32
+        @directory : String&
+        @pending : Array<PendingDependency>&
+
+        if block == INVALID_ROOT:
+            return fail(line, "a dependency before any root block")
+
+        let arrow = arrow_of(text)
+
+        if arrow <= 0 or arrow + 2 == text.length():
+            return fail(line, "a dependency is '<name> -> <path>'")
+
+        let made : PendingDependency
+        let written = trim(slice(text, arrow + 2, text.length()))
+
+        made.block = block
+        made.name = trim(slice(text, 0, arrow))
+        made.text = text
+        made.path = whole(join(directory, written))
+        made.line = line
+        pending.add(made)
+
+        return true
+
+    # A Root and not a list of names, because its entries resolve through a
+    # visibility list like anybody's. It does not see itself: no file is in it
+    def read_prelude_header : bool
+        @line : i32
+
+        if prelude_block != INVALID_ROOT:
+            return fail(line, "a second 'prelude' block, and a program has one")
+
+        let made : Root
+
+        made.name = "prelude"
+        roots.add(made)
+        block = roots.length() - 1
+        prelude_block = block
+
+        return true
+
+    def read_prelude_import : bool
+        @text : String&
+        @line : i32
+        @pending : Array<PendingImport>&
+
+        if prelude_block == INVALID_ROOT or block != prelude_block:
+            return fail(line, "'import' belongs to the 'prelude' block")
+
+        let made : PendingImport
+
+        made.name = trim(slice(text, 6, text.length()))
+        made.line = line
+        pending.add(made)
+
+        return true
+
+    # once, for the program: a broken entry is one error in the table
+    def resolve_prelude : bool
+        @pending : Array<PendingImport>&
+        @directory : String&
+
+        let i = 0
+
+        while i < pending.length():
+            let entry = pending[i]
+            let result = find(prelude_block, entry.name)
+
+            if result.status == FindStatus.NoRoot:
+                return fail(entry.line, "the prelude sees no entry named '${first_segment(entry.name)}'")
+
+            if result.status == FindStatus.NoFile:
+                let shown = relative_to(result.path, canonical(directory))
+
+                return fail(entry.line, "there is no file ${shown}")
+
+            add_prelude(result)
+            i += 1
+
+        return true
+
+    def add_prelude : void
+        @result : FindResult&
+
+        let made : PreludeImport
+
+        made.path = result.path
+        made.root = result.root
+        prelude.add(made)
+
+    def add_visible : bool
+        @where : i32
+        @name : String
+        @target : i32
+        @line : i32
+
+        if not see(where, name, target):
+            return fail(line, "the root '${roots[where].name}' sees '${name}' twice")
+
+        return true
+
+    # a half read table must not be usable
+    def fail : bool
+        @line : i32
+        @message : String
+
+        error = "${table_name}:${line}: ${message}"
+        empty_out()
+
+        return false
+
+    def visible_root : i32
+        @root : i32
+        @name : String
+
+        let i = 0
+
+        while i < roots[root].visible_names.length():
+            if roots[root].visible_names[i] == name:
+                return roots[root].visible_roots[i]
+
+            i += 1
+
+        return INVALID_ROOT
+
+    def block_with_path : i32
+        @path : String
+
+        let i = 0
+
+        while i < roots.length():
+            if roots[i].path == path:
+                return i
+
+            i += 1
+
+        return INVALID_ROOT
+
+    # the root the first segment names, seen from this one
+    def target_of : i32
+        @root : i32
+        @segments : Array<String>&
+
+        if root == INVALID_ROOT:
+            return INVALID_ROOT
+
+        return visible_root(root, segments[0])
+
+# canonical, but for the empty path, which is a root with no directory
+def whole : String
+    @path : String
+
+    if path.is_empty():
+        return path
+
+    return canonical(path)
+
+# name by name and never on the text: '/zip/1.0' is a prefix of the text
+# '/zip/1.0-beta/x.hd' and is not its root
+def starts_with : bool
+    @file : Array<String>&
+    @root : Array<String>&
+
+    if root.length() > file.length():
+        return false
+
+    let i = 0
+
+    while i < root.length():
+        if file[i] != root[i]:
+            return false
+
+        i += 1
+
+    return true
+
+def split_name : Array<String>
+    @name : String&
+
+    let segments : Array<String>
+    let segment : String
+    let i = 0
+
+    while i < name.length():
+        if name[i] == '.':
+            segments.add(segment)
+            segment = String()
+        else:
+            segment.append(name[i])
+
+        i += 1
+
+    segments.add(segment)
+
+    return segments
+
+def first_segment : String
+    @name : String
+
+    return split_name(name)[0]
+
+def is_blank : bool
+    @c : char
+
+    return c == ' ' or c == '\t' or c == '\r' or c == '\n'
+
+def trim : String
+    @text : String
+
+    let start = 0
+    let end = text.length()
+
+    while start < end and is_blank(text[start]):
+        start += 1
+
+    while end > start and is_blank(text[end - 1]):
+        end -= 1
+
+    return slice(text, start, end)
+
+# the word, and a blank after it
+def starts_with_word : bool
+    @text : String&
+    @word : String
+
+    if text.length() <= word.length():
+        return false
+
+    return slice(text, 0, word.length()) == word and is_blank(text[word.length()])
+
+# where the first '->' is, or -1
+def arrow_of : i32
+    @text : String&
+
+    let i = 0
+
+    while i + 1 < text.length():
+        if text[i] == '-' and text[i + 1] == '>':
+            return i
+
+        i += 1
+
+    return -1
