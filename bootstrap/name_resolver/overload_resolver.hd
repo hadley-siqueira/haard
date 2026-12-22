@@ -1,0 +1,430 @@
+# hdc.name_resolver.overload_resolver -- which one of the declarations a name
+# may mean a call takes, by its arguments (records 0012 and 0018).
+#
+# The twin of src/haard/name_resolver/overload_resolver.cpp, where the reason of
+# each entry is written. It ranks and never reports: 'none' and 'ambiguous' are
+# answers, and the sentence about them is whoever asked's.
+import hdc.token.token
+import hdc.ast.ast_node
+import hdc.ast_query.ast_query
+import hdc.compilation.compilation
+import hdc.module.module
+import hdc.name_resolver.name_resolver
+import hdc.symbol_table.symbol_table
+import hdc.type_table.coercion
+import hdc.type_table.type_builder
+import hdc.type_table.type_table
+
+# One argument as it is written. A literal has no type of its own and is asked
+# to be each candidate's parameter; one with no type and that is not a literal
+# is a shape 'match_one' knows by its node
+struct Argument:
+    node : i32
+    type : i32
+    literal : bool
+
+enum OverloadStatus:
+    Found
+    None
+    Ambiguous
+
+# the parameters and the result are in the caller's table
+class Overload:
+    status : OverloadStatus
+    module : i32
+    candidate : i32
+    result : i32
+    parameters : Array<i32>
+
+    def init : void
+        status = OverloadStatus.None
+        module = 0
+        candidate = 0
+        result = INVALID_TYPE
+
+class OverloadResolver:
+    compilation : Compilation*
+    builder : TypeBuilder
+    coercion : Coercion
+
+    def init : void
+        compilation = null
+
+    def set_compilation : void
+        @program : Compilation*
+
+        compilation = program
+        builder.set_compilation(program)
+        coercion.set_compilation(program)
+
+    def choose : Overload
+        @caller : i32
+        @candidates : Array<Candidacy>&
+        @arguments : Array<Argument>&
+
+        let best : Overload
+        let lowest = -1
+        let tied : Array<Candidacy>
+
+        for one in candidates:
+            let points = score(caller, one, arguments)
+
+            if points >= 0 and (lowest < 0 or points < lowest):
+                lowest = points
+                tied = [one]
+            elif points >= 0 and points == lowest:
+                tied.add(one)
+
+        tied = without_overridden(caller, tied)
+
+        if tied.is_empty():
+            return best
+
+        best.status = OverloadStatus.Found
+        best.module = tied[0].module
+        best.candidate = tied[0].candidate
+
+        if tied.length() > 1:
+            best.status = OverloadStatus.Ambiguous
+            return best
+
+        let written = signature_of(tied[0])
+
+        best.result = builder.translate(caller, best.module, written.pop())
+        best.parameters = builder.translate_all(caller, best.module, written)
+
+        return best
+
+    # a method written over a base's is the same method again, and the derived
+    # one is what a call means
+    def without_overridden : Array<Candidacy>
+        @caller : i32
+        @tied : Array<Candidacy>&
+
+        let hidden : Array<bool>
+        let kept : Array<Candidacy>
+        let i = 0
+
+        for one in tied:
+            hidden.add(false)
+
+        while i < tied.length():
+            let j = 0
+
+            while j < tied.length():
+                if i != j and not hidden[i] and not hidden[j]:
+                    hidden[j] = overrides(caller, tied[i], tied[j])
+
+                j += 1
+
+            i += 1
+
+        i = 0
+
+        while i < tied.length():
+            if not hidden[i]:
+                kept.add(tied[i])
+
+            i += 1
+
+        return kept
+
+    # what it takes and then what it gives back, in its own module's table;
+    # empty for one that has no type
+    def signature_of : Array<i32>
+        @who : Candidacy
+
+        let owner = compilation->modules[who.module]
+
+        return owner->types.get_arguments(owner->symbols.candidates[who.candidate].type)
+
+    def overrides : bool
+        @caller : i32
+        @derived : Candidacy
+        @base : Candidacy
+
+        let below = holder_of(caller, derived)
+        let above = holder_of(caller, base)
+
+        if below == INVALID_TYPE or above == INVALID_TYPE:
+            return false
+
+        # strictly below: the same class twice is two overloads that tie
+        if coercion.climb(caller, below, above) <= 0:
+            return false
+
+        return same_list(parameters_of(caller, derived), parameters_of(caller, base))
+
+    # the class a method is written in, in the caller's table
+    def holder_of : i32
+        @caller : i32
+        @who : Candidacy
+
+        let owner = compilation->modules[who.module]
+        let table = &owner->symbols
+        let found = table->candidates[who.candidate]
+
+        if found.kind != SymbolKind.Function:
+            return INVALID_TYPE
+
+        let around = table->scopes[table->scope_owned_by(found.ast_node)].parent
+        let holder = table->scopes[around].owner
+
+        if holder == 0:
+            return INVALID_TYPE
+
+        return builder.translate(caller, who.module, table->candidates[table->candidate_of(holder)].type)
+
+    def parameters_of : Array<i32>
+        @caller : i32
+        @who : Candidacy
+
+        let written = signature_of(who)
+
+        if not written.is_empty():
+            written.pop()
+
+        return builder.translate_all(caller, who.module, written)
+
+    # how far the arguments are from what this one takes, -1 when it does not
+    # take them
+    def score : i32
+        @caller : i32
+        @who : Candidacy
+        @arguments : Array<Argument>&
+
+        let owner = compilation->modules[who.module]
+        let found = owner->symbols.candidates[who.candidate]
+
+        # a variant that carries something is a call too
+        if found.kind != SymbolKind.Function and found.kind != SymbolKind.Variant:
+            return -1
+
+        if not owner->types.is_a(found.type, TypeKind.Function):
+            return -1
+
+        let signature = signature_of(who)
+
+        signature.pop()
+
+        if arguments.length() < required_of(who) or arguments.length() > signature.length():
+            return -1
+
+        let total = 0
+        let i = 0
+
+        while i < arguments.length():
+            let steps = match_one(caller, arguments[i], builder.translate(caller, who.module, signature[i]))
+
+            if steps < 0:
+                return -1
+
+            total += steps
+            i += 1
+
+        return total
+
+    def match_one : i32
+        @caller : i32
+        @argument : Argument
+        @parameter : i32
+
+        if parameter == INVALID_TYPE:
+            return -1
+
+        let holder = compilation->modules[caller]
+        let types = &holder->types
+        let kind = holder->ast.node(argument.node).kind
+
+        if kind == AstNodeKind.NullLiteral:
+            return cost(types->is_a(parameter, TypeKind.Pointer), 0)
+
+        # a closure takes its parameters from here, so all it can be asked is
+        # whether it takes as many
+        if kind == AstNodeKind.Closure:
+            let query : AstQuery
+
+            query.set_module(holder)
+
+            if not types->is_a(parameter, TypeKind.Function):
+                return -1
+
+            return cost(query.get_closure_parameters(argument.node).length() + 1 == types->get(parameter).argument_count, 0)
+
+        let wanted = types->value_of(parameter)
+        let held = 0
+
+        if types->is_a(parameter, TypeKind.Reference):
+            held = 1
+
+        if holder->waits_as_function(argument.node):
+            return cost(types->is_a(wanted, TypeKind.Function), 0)
+
+        let variant = holder->waiting_variant(argument.node)
+
+        if variant.candidate != 0:
+            return cost(is_clone_of(types->get(wanted), variant), held)
+
+        if kind == AstNodeKind.Tuple:
+            return match_tuple(caller, argument.node, wanted)
+
+        # Asked to be the type it has when nothing asks costs nothing, and
+        # anything else a step. A 'T&' holds it in a temporary, which is one
+        # more (record 0068)
+        if argument.literal:
+            let entry = types->get(wanted)
+
+            if entry.kind != TypeKind.Builtin or not fits(holder, argument.node, entry.subject):
+                return -1
+
+            if entry.subject == default_of(kind):
+                return held
+
+            return held + 1
+
+        return coercion.steps(caller, argument.type, parameter)
+
+    def cost : i32
+        @taken : bool
+        @steps : i32
+
+        if taken:
+            return steps
+
+        return -1
+
+    def is_clone_of : bool
+        @entry : Type
+        @generic : Candidacy
+
+        if entry.kind != TypeKind.Named or entry.module != generic.module:
+            return false
+
+        let holder = compilation->modules[entry.module]
+        let made = holder->instantiation_of(entry.subject)
+
+        return made >= 0 and holder->instantiations[made].origin == generic.candidate
+
+    # Element by element: the typer typed every one that has a type of its own
+    # before any candidate was tried, and left the rest for the parameter
+    def match_tuple : i32
+        @caller : i32
+        @node : i32
+        @wanted : i32
+
+        let holder = compilation->modules[caller]
+
+        if not holder->types.is_a(wanted, TypeKind.Tuple):
+            return -1
+
+        let shape = holder->types.get_arguments(wanted)
+        let child = holder->ast.node(node).children
+        let total = 0
+        let at = 0
+
+        while child != 0:
+            let kind = holder->ast.node(child).kind
+            let part = argument(child, holder->resolutions.get(child).type, is_a_number(kind))
+
+            if at >= shape.length():
+                return -1
+
+            # what has no type and does not wait for one was reported already
+            if part.type == INVALID_TYPE and not waits_for_a_type(holder, child, kind):
+                return -1
+
+            let steps = match_one(caller, part, shape[at])
+
+            if steps < 0:
+                return -1
+
+            total += steps
+            at += 1
+            child = holder->ast.node(child).sibling
+
+        return cost(at == shape.length(), total)
+
+    def waits_for_a_type : bool
+        @holder : Module*
+        @node : i32
+        @kind : AstNodeKind
+
+        switch kind:
+            case IntegerLiteral:
+            case FloatLiteral:
+            case NullLiteral:
+            case Closure:
+            case Tuple:
+                return true
+
+            default:
+                return holder->waiting_variant(node).candidate != 0
+
+    def default_of : i32
+        @kind : AstNodeKind
+
+        if kind == AstNodeKind.FloatLiteral:
+            return BUILTIN_F64
+
+        return BUILTIN_I32
+
+    # A parameter with a default may be left out. A variant's default is one
+    # expression for all it carries, so it is all or nothing
+    def required_of : i32
+        @who : Candidacy
+
+        let owner = compilation->modules[who.module]
+        let found = owner->symbols.candidates[who.candidate]
+        let required = 0
+        let query : AstQuery
+
+        query.set_module(owner)
+
+        if found.kind == SymbolKind.Variant:
+            if query.get_binding_expression(found.ast_node) != 0 or not owner->types.is_a(found.type, TypeKind.Function):
+                return 0
+
+            return owner->types.get(found.type).argument_count - 1
+
+        for param in query.get_params(found.ast_node):
+            if query.get_binding_expression(param) == 0:
+                required += 1
+
+        return required
+
+    # a written number, in its own family and small enough
+    def fits : bool
+        @holder : Module*
+        @node : i32
+        @builtin : i32
+
+        if holder->ast.node(node).kind != AstNodeKind.IntegerLiteral:
+            return is_a_float(builtin)
+
+        let value : u64 = 0
+
+        return is_a_whole_number(builtin) and integer_value(holder->token_value(holder->ast.node(node).token), value) and value <= largest_of(builtin)
+
+def argument : Argument
+    @node : i32
+    @type : i32
+    @literal : bool
+
+    let made : Argument
+
+    made.node = node
+    made.type = type
+    made.literal = literal
+
+    return made
+
+# a number written down, which has no type of its own (record 0018)
+def is_a_number : bool
+    @kind : AstNodeKind
+
+    return kind == AstNodeKind.IntegerLiteral or kind == AstNodeKind.FloatLiteral
+
+def is_a_float : bool
+    @which : i32
+
+    return which == BUILTIN_F32 or which == BUILTIN_F64

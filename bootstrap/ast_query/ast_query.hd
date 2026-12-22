@@ -141,6 +141,18 @@ class AstQuery:
 
         return members
 
+    # an enum's members but its methods
+    def get_variants : Array<i32>
+        @declaration : i32
+
+        let variants : Array<i32>
+
+        for one in get_members(declaration):
+            if kind_of(one) != AstNodeKind.Function:
+                variants.add(one)
+
+        return variants
+
     # an import is not one: what it brings in is not a declaration of this file
     def get_declarations : Array<i32>
         let declarations : Array<i32>
@@ -200,6 +212,71 @@ class AstQuery:
 
         return find_child(node, AstNodeKind.Block)
 
+    def get_closure_parameters : Array<i32>
+        @closure : i32
+
+        return children_of(closure, AstNodeKind.ClosureParameter)
+
+    def get_closure_return_type : i32
+        @closure : i32
+
+        return first_child(find_child(closure, AstNodeKind.ClosureReturnType))
+
+    # The one expression a closure's body is, 0 when it is statements. One as
+    # the SOURCE wrote it: what the sugar put in front of it has tokens the
+    # pass made, and is not counted
+    def get_given_back : i32
+        @closure : i32
+
+        let only = first_child(get_block(closure))
+
+        while sibling_of(only) != 0:
+            if not module->is_synthetic(token_of(only)):
+                return 0
+
+            only = sibling_of(only)
+
+        if is_a_statement(kind_of(only)):
+            return 0
+
+        return only
+
+    # every kind that stands on a line for what it does and not for its value
+    def is_a_statement : bool
+        @kind : AstNodeKind
+
+        switch kind:
+            case LetDeclaration:
+            case ConstDeclaration:
+            case Block:
+            case Pass:
+            case If:
+            case While:
+            case Switch:
+            case For:
+            case ForEach:
+            case Return:
+            case Break:
+            case Continue:
+            case Yield:
+            case Assignment:
+            case PlusAssignment:
+            case MinusAssignment:
+            case TimesAssignment:
+            case DivisionAssignment:
+            case IntegerDivisionAssignment:
+            case ModuloAssignment:
+            case BitwiseAndAssignment:
+            case BitwiseOrAssignment:
+            case BitwiseXorAssignment:
+            case BitwiseLeftShiftAssignment:
+            case BitwiseRightShiftAssignment:
+            case BitwiseUnsignedRightShiftAssignment:
+                return true
+
+            default:
+                return false
+
     # none for 0, which is 'no node here' and has no children
     def get_children : Array<i32>
         @node : i32
@@ -256,6 +333,10 @@ class AstQuery:
 
         let name = find_child(declaration, AstNodeKind.BindingName)
         let identifier = find_child(name, AstNodeKind.Identifier)
+
+        # an assignment that declares names what is on its left
+        if kind_of(declaration) == AstNodeKind.Assignment and kind_of(first_child(declaration)) == AstNodeKind.Identifier:
+            identifier = first_child(declaration)
 
         if identifier == 0:
             return String()

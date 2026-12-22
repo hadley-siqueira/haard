@@ -1,10 +1,11 @@
-# hdc.type_table.type_collector -- what each declaration of a module WROTE.
+# hdc.type_table.type_collector -- the type of each declaration of a module.
 #
-# The twin of src/haard/type_table/type_collector.cpp, and the first of its two
-# passes: a field, a parameter and a signature are typed by what is written.
-# What a binding was GIVEN is the second pass, which waits for the expressions,
-# and with it the loop variables, the captures of a 'case' and the locals of a
-# closure, none of which writes a type.
+# The twin of src/haard/type_table/type_collector.cpp. Two passes: 'collect'
+# reads what a declaration WROTE, and 'infer' what a binding was GIVEN, which
+# needs the signatures the first one left. A loop variable has no type yet: it
+# waits for the lowerer of 'for x in'.
+import hdc.token.token
+import hdc.ast.ast_builder
 import hdc.ast.ast_node
 import hdc.ast_query.ast_query
 import hdc.compilation.compilation
@@ -12,6 +13,7 @@ import hdc.module.module
 import hdc.name_resolver.name_resolver
 import hdc.symbol_table.symbol_table
 import hdc.type_table.coercion
+import hdc.type_table.expression_typer
 import hdc.type_table.type_builder
 import hdc.type_table.type_namer
 import hdc.type_table.type_table
@@ -21,17 +23,27 @@ class TypeCollector:
     builder : TypeBuilder
     coercion : Coercion
     namer : TypeNamer
+    typer : ExpressionTyper
 
-    # per module, the first candidate this pass has not seen, and whether a
+    # per module, the first candidate each pass has not seen, and whether a
     # walk of it is under way
     collected : Hash<i32, i32>
+    inferred : Hash<i32, i32>
     walking : Hash<i32, bool>
 
     # the clones whose base 'type_signature_now' built, and reported about
     based : Array<Candidacy>
 
+    # the closures already typed, by module, since both an inferred binding and
+    # the statement around it reach the same one
+    closures : Array<Hash<i32, bool>*>
+
     def init : void
         compilation = null
+
+    def destroy : void
+        for one in closures:
+            delete one
 
     def set_compilation : void
         @program : Compilation*
@@ -41,6 +53,8 @@ class TypeCollector:
         builder.collector = this
         coercion.set_compilation(program)
         namer.compilation = program
+        typer.set_compilation(program)
+        typer.set_collector(this)
 
     # Whether there was anything new. The list grows while it is walked --
     # building a type may clone a generic, with scopes and candidates of its
@@ -49,22 +63,41 @@ class TypeCollector:
     def collect : bool
         @index : i32
 
+        return walk(index, false)
+
+    def infer : bool
+        @index : i32
+
+        return walk(index, true)
+
+    def walk : bool
+        @index : i32
+        @given : bool
+
         let table = &compilation->modules[index]->symbols
         let done = 0
+        let first = 0
         let count = table->candidates.length()
         let worked = false
+        let held = typer.index
 
         if collected.has(index):
-            done = collected[index]
+            first = collected[index]
+
+        if not given:
+            done = first
+        elif inferred.has(index):
+            done = inferred[index]
 
         walking.add(index, true)
+        typer.set_module(index)
 
         while done < count:
             let scope = table->get_module_scope()
 
             while scope < table->scopes.length():
                 # typed with its closure, which is where its types come from
-                if not is_in_a_closure(index, scope) and collect_scope(index, scope, done, count):
+                if closure_around(index, scope) == 0 and walk_scope(index, scope, done, count, given, first):
                     worked = true
 
                 scope += 1
@@ -72,17 +105,25 @@ class TypeCollector:
             done = count
             count = table->candidates.length()
 
-        collected.add(index, done)
+        if given:
+            inferred.add(index, done)
+        else:
+            collected.add(index, done)
+
         walking.add(index, false)
+        typer.set_module(held)
 
         return worked
 
-    # the candidates of one scope from 'done' up to 'count'
-    def collect_scope : bool
+    # The candidates of one scope from 'done' up to 'count'. One made while
+    # inferring was never through the first pass, which is what 'first' tells
+    def walk_scope : bool
         @index : i32
         @scope : i32
         @done : i32
         @count : i32
+        @given : bool
+        @first : i32
 
         let table = &compilation->modules[index]->symbols
         let name_at = table->scopes[scope].symbols
@@ -93,16 +134,16 @@ class TypeCollector:
 
             while candidate != 0:
                 if candidate >= done and candidate < count:
-                    let type = type_of(index, candidate, scope)
+                    if not given or candidate >= first:
+                        written_pass(index, candidate, scope)
 
-                    table->candidates[candidate].type = type
+                    if given:
+                        let type = given_type_of(index, candidate, scope)
 
-                    if not is_based(index, candidate):
-                        let base = super_of(index, candidate, scope)
+                        table->candidates[candidate].type = type
+                    else:
+                        require_default_construction(index, candidate)
 
-                        table->candidates[candidate].base = base
-
-                    require_default_construction(index, candidate)
                     worked = true
 
                 candidate = table->candidates[candidate].next
@@ -111,13 +152,32 @@ class TypeCollector:
 
         return worked
 
+    # what it wrote, and what it derives from. Nothing written takes nothing
+    # away from a local that a lowering declared with a type
+    def written_pass : void
+        @index : i32
+        @candidate : i32
+        @scope : i32
+
+        let table = &compilation->modules[index]->symbols
+        let type = type_of(index, candidate, scope)
+
+        if type != INVALID_TYPE:
+            table->candidates[candidate].type = type
+
+        if not is_based(index, candidate):
+            let base = super_of(index, candidate, scope)
+
+            table->candidates[candidate].base = base
+
     # The clones made in a module whose turn has passed. A walk under way
-    # re-reads the count, and so reaches them by itself
+    # re-reads the count, and so reaches them by itself. Once a module was
+    # inferred its clones are too, and the ones already done are left alone
     def catch_up : void
         @index : i32
 
         if not walking.has(index) or not walking[index]:
-            collect(index)
+            walk(index, inferred.has(index))
 
     # What a caller needs of a fresh clone at once: the type it is, what it
     # derives from, its methods' signatures and its members' types
@@ -188,19 +248,99 @@ class TypeCollector:
 
         return false
 
-    def is_in_a_closure : bool
+    # the closure a scope is in, the innermost one, 0 when it is in none
+    def closure_around : i32
         @index : i32
         @scope : i32
 
         let holder = compilation->modules[index]
 
         while scope != 0:
-            if holder->ast.node(holder->symbols.scopes[scope].owner).kind == AstNodeKind.Closure:
-                return true
+            let owner = holder->symbols.scopes[scope].owner
+
+            if holder->ast.node(owner).kind == AstNodeKind.Closure:
+                return owner
 
             scope = holder->symbols.scopes[scope].parent
 
-        return false
+        return 0
+
+    # true the first time a closure is asked about, and never again
+    def claim_closure : bool
+        @index : i32
+        @closure : i32
+
+        while closures.length() <= index:
+            closures.add(new Hash<i32, bool>())
+
+        if closures[index]->has(closure):
+            return false
+
+        closures[index]->add(closure, true)
+
+        return true
+
+    # Every local of a closure, both passes, now that its parameters have
+    # types. Typing one may declare another, so it goes round until none is new
+    def type_locals_of_closure : void
+        @index : i32
+        @closure : i32
+
+        let holder = compilation->modules[index]
+        let table = &holder->symbols
+        let seen : Hash<i32, bool>
+        let held = typer.index
+        let worked = true
+
+        typer.set_module(index)
+
+        while worked:
+            let scope = table->get_module_scope()
+
+            worked = false
+
+            while scope < table->scopes.length():
+                if closure_around(index, scope) == closure and type_locals_of(index, scope, seen):
+                    worked = true
+
+                scope += 1
+
+        typer.set_module(held)
+
+    def type_locals_of : bool
+        @index : i32
+        @scope : i32
+        @seen : Hash<i32, bool>&
+
+        let holder = compilation->modules[index]
+        let table = &holder->symbols
+        let name_at = table->scopes[scope].symbols
+        let worked = false
+
+        while name_at != 0:
+            let candidate = table->symbols[name_at].candidates
+
+            while candidate != 0:
+                # a parameter's type is the closure's to say
+                if not seen.has(candidate):
+                    seen.add(candidate, true)
+
+                    if holder->ast.node(table->candidates[candidate].ast_node).kind != AstNodeKind.ClosureParameter:
+                        let written = type_of(index, candidate, scope)
+
+                        table->candidates[candidate].type = written
+                        require_default_construction(index, candidate)
+
+                        let type = given_type_of(index, candidate, scope)
+
+                        table->candidates[candidate].type = type
+                        worked = true
+
+                candidate = table->candidates[candidate].next
+
+            name_at = table->symbols[name_at].next
+
+        return worked
 
     def is_a_type : bool
         @kind : SymbolKind
@@ -249,7 +389,276 @@ class TypeCollector:
                 return type_of_variant(index, found.ast_node, scope)
 
             default:
+                # a loop variable and a capture write none
+                if query.kind_of(found.ast_node) == AstNodeKind.ForEach or query.kind_of(found.ast_node) == AstNodeKind.Switch:
+                    return INVALID_TYPE
+
                 return builder.build(index, scope, query.get_written_type(found.ast_node))
+
+    # The second pass over one candidate, whose first left what it wrote
+    def given_type_of : i32
+        @index : i32
+        @candidate : i32
+        @scope : i32
+
+        let holder = compilation->modules[index]
+        let found = holder->symbols.candidates[candidate]
+        let query : AstQuery
+
+        query.set_module(holder)
+
+        switch found.kind:
+            case Field:
+            case Variable:
+            case Param:
+                pass
+
+            # a variant was reported about by the first pass, and says the
+            # same again
+            case Variant:
+                return found.type
+
+            default:
+                return type_of(index, candidate, scope)
+
+        if query.kind_of(found.ast_node) == AstNodeKind.Switch:
+            return capture_of(index, found.ast_node, holder->symbols.scopes[scope].owner, candidate, scope)
+
+        if query.kind_of(found.ast_node) == AstNodeKind.ForEach:
+            return INVALID_TYPE
+
+        let name = name_node_of(holder, found.ast_node)
+        let refers = name != found.ast_node and holder->binds_by_reference(query.token_of(name))
+
+        if refers and holder->is_pattern_name(query.token_of(name)) and names_a_variant(index, found.ast_node, scope):
+            match_the_variant(index, found.ast_node, scope)
+            holder->unname(candidate)
+            return INVALID_TYPE
+
+        let type = written_or_inferred(index, found.ast_node, scope, found.type, refers)
+
+        # what the sugar bound to an element refers to it, and 'v += 1' writes
+        # the container
+        if refers and type != INVALID_TYPE and not holder->types.is_a(type, TypeKind.Reference) and typer.is_place(query.get_binding_expression(found.ast_node)):
+            return holder->types.reference(type)
+
+        return type
+
+    # Record 0072: whether a bare name in a tuple pattern is a variant of the
+    # enum its element is
+    def names_a_variant : bool
+        @index : i32
+        @binding : i32
+        @scope : i32
+
+        let holder = compilation->modules[index]
+        let query : AstQuery
+
+        query.set_module(holder)
+
+        let given = typer.type_of(index, scope, query.get_binding_expression(binding), INVALID_TYPE)
+        let entry = holder->types.get(holder->types.value_of(given))
+
+        if entry.kind != TypeKind.Named:
+            return false
+
+        let members = typer.members_in(candidacy(entry.module, entry.subject), query.text_of(name_node_of(holder, binding)))
+
+        return not members.is_empty() and compilation->modules[entry.module]->symbols.candidates[members[0].candidate].kind == SymbolKind.Variant
+
+    # 'let None = __e0[1]' and all that follows it, made a 'switch' over the
+    # element: what follows is the case, and the default lowers the flag the
+    # match raised
+    def match_the_variant : void
+        @index : i32
+        @binding : i32
+        @scope : i32
+
+        let holder = compilation->modules[index]
+        let make : AstBuilder
+        let query : AstQuery
+
+        make.set_ast(&holder->ast)
+        query.set_module(holder)
+
+        let statement = parent_of(query, holder->symbols.scopes[scope].owner, binding)
+
+        if statement == 0:
+            return
+
+        let like = query.token_of(statement)
+        let name = query.token_of(name_node_of(holder, binding))
+        let element = query.get_binding_expression(binding)
+        let rest = query.sibling_of(statement)
+        let flag = holder->pattern_names[name]
+        let hit = make.make_case(holder->add_synthetic_token(TokenKind.Case, "case", like))
+        let inside = make.make_block()
+        let miss = make.make_default(holder->add_synthetic_token(TokenKind.Default, "default", like))
+        let lowered = make.make_block()
+        let equals = holder->add_synthetic_token(TokenKind.Assignment, "=", like)
+        let answer = make.make_literal(AstNodeKind.False, holder->add_synthetic_token(TokenKind.False, "false", like))
+        let down = make.make_binary_operator(AstNodeKind.Assignment, equals, make.make_identifier(flag), answer)
+        let variant = make.make_identifier(name)
+        let token = holder->add_synthetic_token(TokenKind.Switch, "switch", like)
+
+        holder->ast.node(inside).children = rest
+        make.add_child(hit, make.add_child(hit, 0, variant), inside)
+        make.add_child(lowered, 0, down)
+        make.add_child(miss, 0, lowered)
+        holder->ast.node(element).sibling = 0
+
+        holder->ast.node(statement).kind = AstNodeKind.Switch
+        holder->ast.node(statement).token = token
+        holder->ast.node(statement).children = 0
+        holder->ast.node(statement).sibling = 0
+
+        let tail = make.add_child(statement, 0, element)
+
+        tail = make.add_child(statement, tail, hit)
+        make.add_child(statement, tail, miss)
+
+    # the node under 'root' that has this one for a child, 0 when none does
+    def parent_of : i32
+        @query : AstQuery&
+        @root : i32
+        @node : i32
+
+        for child in query.get_children(root):
+            if child == node:
+                return root
+
+            let found = parent_of(query, child, node)
+
+            if found != 0:
+                return found
+
+        return 0
+
+    # What a 'case' binds is part of the value and never a copy of it, so it is
+    # a reference to what its variant carries in that place
+    def capture_of : i32
+        @index : i32
+        @switch_node : i32
+        @one_case : i32
+        @candidate : i32
+        @scope : i32
+
+        let holder = compilation->modules[index]
+        let query : AstQuery
+
+        query.set_module(holder)
+
+        let given = typer.type_of(index, scope, query.first_child(switch_node), INVALID_TYPE)
+
+        if not typer.is_an_enum(given):
+            return INVALID_TYPE
+
+        let wanted = name_of_candidate(holder, scope, candidate)
+        let at = 0
+        let found = -1
+
+        for one in query.get_captures(one_case):
+            if found < 0 and query.text_of(one) == wanted:
+                found = at
+
+            at += 1
+
+        # 'Click(x, y)' and 'Action.Click(x, y)' name the same variant
+        let name = query.first_child(query.first_child(one_case))
+
+        if query.kind_of(name) == AstNodeKind.Dot:
+            name = query.sibling_of(query.first_child(name))
+
+        if found < 0 or name == 0:
+            return INVALID_TYPE
+
+        let entry = holder->types.get(holder->types.value_of(given))
+        let theirs = compilation->modules[entry.module]
+        let there : AstQuery
+
+        there.set_module(theirs)
+
+        for member in there.get_variants(theirs->symbols.candidates[entry.subject].ast_node):
+            if there.get_declaration_name(member) == query.text_of(name):
+                let signature = theirs->symbols.candidates[theirs->symbols.candidate_of(member)].type
+
+                if not theirs->types.is_a(signature, TypeKind.Function):
+                    return INVALID_TYPE
+
+                let carried = theirs->types.get_arguments(signature)
+
+                # the last is what it gives back
+                if found >= carried.length() - 1:
+                    return INVALID_TYPE
+
+                return holder->types.reference(builder.translate(index, entry.module, carried[found]))
+
+        return INVALID_TYPE
+
+    def name_of_candidate : String
+        @holder : Module*
+        @scope : i32
+        @candidate : i32
+
+        let table = &holder->symbols
+        let name_at = table->scopes[scope].symbols
+
+        while name_at != 0:
+            let one = table->symbols[name_at].candidates
+
+            while one != 0:
+                if one == candidate:
+                    return holder->strings.get_text(table->symbols[name_at].name)
+
+                one = table->candidates[one].next
+
+            name_at = table->symbols[name_at].next
+
+        return String()
+
+    # What it was given, or what it wrote with what it was given fitted to it.
+    # A binding copies: with no type written it is a T and not a 'T&' (record
+    # 0062), but where the sugar asked for a reference
+    def written_or_inferred : i32
+        @index : i32
+        @node : i32
+        @scope : i32
+        @written : i32
+        @keeps_reference : bool
+
+        let holder = compilation->modules[index]
+        let query : AstQuery
+
+        query.set_module(holder)
+
+        let expression = query.get_binding_expression(node)
+
+        if expression == 0:
+            return written
+
+        let as_given = typer.type_of(index, scope, expression, written)
+        let given = as_given
+        let type = written
+
+        if written == INVALID_TYPE:
+            if not keeps_reference:
+                given = holder->types.value_of(as_given)
+
+            type = given
+
+        if not coercion.may_be_copied(index, type) and not coercion.is_moved(index, as_given, type) and not typer.is_temporary(expression):
+            holder->report(name_node_of(holder, node), "${namer.name_of(index, type)} cannot be copied, and this is given one")
+            return type
+
+        if written == INVALID_TYPE or given == INVALID_TYPE:
+            return type
+
+        if coercion.fits(index, given, written):
+            typer.given_to(expression, written)
+        else:
+            holder->report(expression, "expected ${namer.name_of(index, written)}, found ${namer.name_of(index, given)}")
+
+        return type
 
     # One that carries nothing is one of the enum, and one that carries
     # something is a constructor: 'Click : (i32, i32)' takes two i32

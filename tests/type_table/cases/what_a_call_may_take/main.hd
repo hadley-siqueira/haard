@@ -1,0 +1,495 @@
+# What a call says when nothing takes its arguments, and how a generic's
+# parameters are solved: from a value, a literal, a closure, a pointer, an array,
+# a tuple, another generic, a variant
+class Box<T>:
+    value : T
+
+    def init : void
+        @given : T
+
+        value = given
+
+    def put<U> : U
+        @other : U
+
+        return other
+
+class Cup<T>:
+    value : T
+
+class Two<A, B>:
+    a : A
+    b : B
+
+    def init : void
+        @x : A
+
+        a = x
+
+    def init : void
+        @x : B
+        @y : i32
+
+        b = x
+
+class Base:
+    size : i32
+
+    def init : void
+        @n : i32
+
+        size = n
+
+    def measure : i32
+        return size
+
+class Derived(Base):
+    def init : void
+        @n : i32
+
+        super(n)
+
+    def measure : i32
+        return super.measure() + 1
+
+    def wrong : void
+        super()
+        super(true)
+        let a = super
+        let b = super.missing
+        let c = super.measure
+
+class Alone:
+    x : i32
+
+    def wrong : void
+        super()
+        let a = super.x
+
+enum Maybe<T>:
+    Nope
+    Yes : T
+
+enum Shape:
+    Dot
+    Round : i32
+    Square : (i32, f64)
+
+let level : i32 = 3
+
+def same<T> : T
+    @a : T
+    @b : T
+
+    return a
+
+def one<T> : T
+    @a : T
+
+    return a
+
+def swap<A, B> : A
+    @a : Box<A>
+    @b : Box<B>
+
+    return a.value
+
+def through<T, U> : U
+    @f : (T) -> U
+    @x : T
+
+    return f(x)
+
+def pointed<T> : T
+    @p : T*
+
+    return *p
+
+def three<T> : T
+    @xs : T[3]
+
+    return xs[0]
+
+def pairs<A, B> : A
+    @p : (A, B)
+
+    return p[0]
+
+def unwrapped<T> : T
+    @m : Maybe<T>
+    @other : T
+
+    return other
+
+def plain : i32
+    @n : i32
+
+    return n
+
+def shown : i32
+    @text : char*
+    @many : i64
+
+    return 1
+
+def takes_pair : i32
+    @p : (i64, bool)
+
+    return 1
+
+def float_only : i32
+    @x : f32
+
+    return 1
+
+def none : void
+    pass
+
+def calls : void
+    let five : i32 = 5
+    let box = Box(5)
+    let p = &five
+    let f = |x : i32| -> i32 { return x * 2 }
+    let g = plain
+
+    five(3)
+    level(3)
+    missing(3)
+    missing.also(3)
+    five->x
+    box->value
+    box->put(3)
+    (five)(3)
+    (missing)(3)
+    (f)(3)
+    f(3)
+    f()
+    f(1, 2)
+    f(true)
+    g(2.5)
+    g('a')
+    shown(null, 4)
+    shown("a", 4)
+    shown("a", five)
+    takes_pair((1, true))
+    takes_pair((1, 2))
+    takes_pair((1, true, 2))
+    takes_pair((five, true))
+    float_only(1.5)
+    float_only(1)
+    plain<i32>(3)
+    ::plain(3)
+    ::missing(3)
+    ::level(2)
+    other::plain(3)
+    none()
+    let k = none()
+    [1, 2](3)
+
+def generics : void
+    let five : i32 = 5
+    let text = "abc"
+    let row = {1, 2, 3}
+    let short = {1, 2}
+    let box = Box(five)
+    let real = Box(1.5)
+    let cup : Cup<i32>
+
+    let a = same(1, 2)
+    let b = same(1, true)
+    let c = same(five, 2)
+    let d = same(1.5, 2)
+    let e = one()
+    let f = one(1, 2)
+    let g = swap(box, real)
+    let h = swap(box, five)
+    let i = swap(box, cup)
+    let j = pointed(&five)
+    let k = pointed(five)
+    let l = three(row)
+    let m = three(short)
+    let n = three(five)
+    let o = pairs((1, 'a'))
+    let p = pairs(five)
+    let q = pairs((1, 2, 3))
+    let r = through(|x| { return x * 2 }, five)
+    let s = through(|x : i32| -> bool { return x == 2 }, 4)
+    let t = through(|x| -> char { return 'a' }, five)
+    let u = through(plain, 4)
+    let v = one(|x| { return x })
+    let w = one(|x : i32| { x })
+    let x = same(&five, null)
+    let y = one(null)
+    let z = one("abc")
+
+    let aa = box.put(true)
+    let ab = box.put<i32>(3)
+    let ac = box.put<bool>(3)
+    let ad = box.put
+    let ae = box.put<i32>
+    let af = Two(1)
+    let ag = Two<i32, bool>(1)
+    let ah = Two(true, 3)
+    let ai = Cup(1)
+    let aj = Cup()
+    let ak = new Box(five)
+    let al = new Cup(five)
+    let am = new Box()
+    let an = Box(five, five)
+    let ao = Box(missing)
+    let ap = Box(|x| { x })
+    let aq = one<i32>(2)
+    let ar = one<i32, bool>(2)
+    let at = one<Missing>(2)
+
+def options : void
+    let five : i32 = 5
+
+    let a = Yes(five)
+    let b : Maybe<i32> = Nope
+    let c = Nope
+    let d = Maybe.Nope
+    let e : Maybe<bool> = Maybe.Nope
+    let f = Maybe<i32>.Yes(3)
+    let g = Maybe<i32>.Yes(true)
+    let h = Maybe<i32>.Nope
+    let i = Maybe<i32>
+    let j = Maybe<i32, bool>.Nope
+    let k = Yes()
+    let l = Yes(1, 2)
+    let m = unwrapped(Yes(1), 2)
+    let n = unwrapped(Nope, five)
+    let o = unwrapped(Maybe.Nope, five)
+    let p = Maybe.Yes(1.5)
+    let q = Box<i32>
+    let r = missing<i32>
+    let s = Shape(3)
+    let t = Shape.Round
+    let u = Shape.Round(3)
+    let v = Shape.Missing
+
+def closures : void
+    let a = |x| { x }
+    let b : (i32) -> i32 = |x| { x + 1 }
+    let c : (i32) -> bool = |x| { x + 1 }
+    let d : (i32) -> i32 = |x, y| { x }
+    let e : (i32) -> i32 = |x : bool| { 1 }
+    let f : (i32) -> i32 = |x| -> bool { true }
+    let g = |x : i32| { let y = x * 2 }
+    let h = |x : Missing| { x }
+    let i : i32 = |x| { x }
+
+    let j = |x : i32| -> i32 {
+        let y = x + 1
+        let z = |w : i32| -> i32 { return w + y }
+
+        return z(y)
+    }
+
+def ranges : void
+    let five : i32 = 5
+    let wide : i64 = 5
+
+    let a = five..true
+    let b = five..wide
+    let c = 1.5..2.5
+    let d = 0..five
+    let e = missing..five
+    let f = five...missing
+    let g = 0..10
+    let h = "a".."b"
+
+def captures : i32
+    let s = Shape.Round(3)
+    let maybe = Maybe<i32>.Yes(3)
+
+    switch s:
+        case Dot:
+            return 0
+
+        case Round(n):
+            n = 4
+            return n
+
+        case Shape.Square(a, b):
+            return a
+
+    switch s:
+        case Dot(x):
+            return x
+
+        case Square(a, b, c):
+            return c
+
+        case Missing(q):
+            return q
+
+        default:
+            return 1
+
+    switch maybe:
+        case Maybe<i32>.Yes(v):
+            return v
+
+        case Nope:
+            return 1
+
+    switch missing:
+        case Round(z):
+            return z
+
+    switch 3:
+        case Round(z):
+            return z
+
+    return 0
+
+class Meters:
+    n : i32
+
+    def init : void
+        @from : i32
+
+        n = from
+
+class Feet:
+    n : i32
+
+    def init : void
+        @from : i32
+
+        n = from
+
+class Either:
+    n : i32
+
+    def init : void
+        @a : Meters
+
+        n = a.n
+
+    def init : void
+        @b : Feet
+
+        n = b.n
+
+    def operator+ : Either
+        @a : Meters
+
+        return Either(a)
+
+    def operator+ : Either
+        @b : Feet
+
+        return Either(b)
+
+    def contains : bool
+        @a : Meters
+
+        return true
+
+    def contains : bool
+        @b : Feet
+
+        return false
+
+class Name:
+    text : char*
+
+    def init : void
+        @from : char*
+
+        text = from
+
+enum Weighed:
+    Heavy : i32 = 3
+    Light : i32
+
+def many : i32
+    @n : i32
+
+    return n
+
+def many : bool
+    @n : bool
+
+    return n
+
+def nested : i32
+    @p : ((i32*, i32), bool)
+
+    return p[0][1]
+
+def of_shape : i32
+    @m : Maybe<i32>
+
+    return 1
+
+def of_name : i32
+    @n : Name
+
+    return 1
+
+def of_function : i32
+    @f : (i32) -> i32
+
+    return f(1)
+
+def ambiguous : void
+    let five : i32 = 5
+    let meters = Meters(1)
+    let either = Either(meters)
+
+    let a = Either(five)
+    let b = either + five
+    let c = either + meters
+    let d = five in either
+    let e = meters in either
+    let f = new Either(five)
+
+def values : void
+    let shape = of_shape
+    let name = of_name
+    let function = of_function
+    let text = "a"
+
+    shape(Nope)
+    shape(Yes(1))
+    shape(Yes(true))
+    shape(Maybe.Nope)
+    name("a")
+    name(text)
+    name(3)
+    function(many)
+    function(nested)
+    function(|x| { x })
+    many = &::many
+
+def arguments : void
+    let five : i32 = 5
+
+    nested(((null, 1), true))
+    nested(((&five, 1), true))
+    nested(((null, true), true))
+    nested((null, true))
+    of_name("a")
+    of_name(3)
+    of_function(many)
+    of_shape(Nope)
+    plain(1.5)
+    plain((1, 2))
+    plain((null, 2))
+    plain(null)
+    plain(|x| { x })
+    plain(|x : i32| { x })
+    plain(Nope)
+    through(|x| { x }, null)
+    one(((1, null), 2))
+
+    let a = Heavy()
+    let b = Heavy(1)
+    let c = Light()
+    let d : (i32) -> i32 = |x : Missing| { 1 }
+
+def main : i32
+    return 0

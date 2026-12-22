@@ -1,0 +1,63 @@
+# hdc.resolution_table.resolution_table -- what each expression of a module
+# was found to be: its type, and which declaration a name or a call meant
+# (record 0019).
+#
+# The twin of src/haard/resolution_table/. By node, as the Ast is, and grown as
+# the nodes are typed: a phase makes nodes long after the first one was.
+
+struct Resolution:
+    # in the module's own type table, 0 for none
+    type : i32
+
+    # the declaration, as the module that holds it and its candidate there. A
+    # candidate of 0 is none
+    module : i32
+    candidate : i32
+
+class ResolutionTable:
+    resolutions : Array<Resolution>
+
+    def set_type : void
+        @node : i32
+        @type : i32
+
+        if node != 0:
+            reach(node)
+            resolutions[node].type = type
+
+    def set_declaration : void
+        @node : i32
+        @owner : i32
+        @candidate : i32
+
+        if node != 0:
+            reach(node)
+            resolutions[node].module = owner
+            resolutions[node].candidate = candidate
+
+    # nothing at all for a node nobody typed
+    def get : Resolution
+        @node : i32
+
+        if node < resolutions.length():
+            return resolutions[node]
+
+        return nothing()
+
+    def get_count : i32
+        return resolutions.length()
+
+    def reach : void
+        @node : i32
+
+        while resolutions.length() <= node:
+            resolutions.add(nothing())
+
+    def nothing : Resolution
+        let made : Resolution
+
+        made.type = 0
+        made.module = 0
+        made.candidate = 0
+
+        return made

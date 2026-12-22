@@ -53,8 +53,9 @@ Record 0084's bootstrap, steps 2 and 3, is built (2026-12-21): `hdc --emit-asm` 
 `hasm`, which assembles itself natively into the same bytes and passes its own suite
 (`toolchain/hasm/tests/bootstrap.sh`, in `make check`). `bootstrap/` (`hdc` in Haard)
 went past the parser on 2026-12-22: `AstQuery`, the finder, the manifests, the module
-loop, the string table and the symbol table. Next there, the sugar, then the type table.
-The other choice is a round of the small bugs of section 1.
+loop, the string table, the symbol table, the sugar, and the type phase but for the
+passes that take a `for x in` and a `switch` apart (6.4). Next there, those two, then the
+checks. The other choice is a round of the small bugs of section 1.
 
 ## 1. Bugs and gaps: the front end and the C++ path
 
@@ -134,6 +135,14 @@ The other choice is a round of the small bugs of section 1.
    met its end when read, which `a_file_does_only_what_it_was_opened_for` in
    `toolchain/runtime/tests` says it has not. **Hadley's to decide.** The
    bootstrap's `SourceFile` refuses a directory meanwhile.
+18. **A struct that holds itself by value crashes `--emit-cpp`**: the emitter's
+   `copy_init_of` never ends, and the compiler dies of a full stack.
+   `tests/ir_layout/cases/a_struct_that_holds_itself_has_no_size` is one, and the IR
+   says it has no size. The front end should refuse it. Found 2026-12-22 by the
+   address sanitizer.
+19. **An error in a clone's field is reported twice**: a field `p : Pair<T>` with the
+   wrong number of arguments, once for the generic and once for its clone, on the same
+   line. Found 2026-12-22.
 
 ## 2. Decided, not built
 
@@ -175,7 +184,13 @@ The other choice is a round of the small bugs of section 1.
    IR, the spelling is a record of its own. Record 0077, stage 1.
 5. **Versions, a registry and a lock file** for packages. Records 0010 and
    0044.
-6. **Record 0012 is marked partly decided**: what it left open should be
+6. **Whether a class with nothing to build a field from is refused in every clone.**
+   `let x : Holder<Needs>*` is refused, because `Holder` has a field of a class whose
+   `init` takes arguments and no `init` says how. `new Holder<Needs>()`, whose clone is
+   made while inferring, passes, compiles and runs with the field unbuilt. Asking it of
+   every clone refuses `tests/programs/cases/a_generic_class_is_solved_from_its_arguments`,
+   which runs today. Found 2026-12-22.
+7. **Record 0012 is marked partly decided**: what it left open should be
    checked against what was built since.
 
 ## 4. Deferred on purpose
@@ -227,10 +242,10 @@ The other choice is a round of the small bugs of section 1.
    and each fails there the day its phase prints something. One of `tests/sugar`,
    `a_loop_takes_a_tuple_apart`, is skipped there (`elsewhere`) until the type phase
    takes a `for x in` apart.
-4. **The type phase is half written**: `TypeCollector` in Haard has the pass that reads
-   what a declaration wrote, and not the one that infers (`ExpressionTyper`,
-   `OverloadResolver`, `ResolutionTable`, the `for x in` and `switch` lowerers).
-   `tests/type_table` waits for it; `collect_types` compares the first pass until then.
+4. **The type phase lacks its two lowerers**, of `for x in` and of `switch`: until then a
+   loop variable has no type in Haard. Expressions, overloads and what each name means
+   are written, and `type_expressions` compares them with the C++ phase, whose own
+   lowerer it stands in for. `tests/type_table` waits for the two.
 
 ## 7. The agenda (`docs/design/README.md`)
 

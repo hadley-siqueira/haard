@@ -1,0 +1,960 @@
+<unnamed>:
+    Box  Box
+    Cup  Cup
+    Two  Two
+    Base  Base
+    Derived  Derived
+    Alone  Alone
+    Maybe  Maybe
+    Shape  Shape
+    level  i32
+    same  T -> T -> T
+    one  T -> T
+    swap  Box<A> -> Box<B> -> A
+    through  (T -> U) -> T -> U
+    pointed  T* -> T
+    three  T[3] -> T
+    pairs  (A, B) -> A
+    unwrapped  Maybe<T> -> T -> T
+    plain  i32 -> i32
+    shown  char* -> i64 -> i32
+    takes_pair  (i64, bool) -> i32
+    float_only  f32 -> i32
+    none  void
+    calls  void
+    generics  void
+    options  void
+    closures  void
+    ranges  void
+    captures  i32
+    Meters  Meters
+    Feet  Feet
+    Either  Either
+    Name  Name
+    Weighed  Weighed
+    many  i32 -> i32
+    many  bool -> bool
+    nested  ((i32*, i32), bool) -> i32
+    of_shape  Maybe<i32> -> i32
+    of_name  Name -> i32
+    of_function  (i32 -> i32) -> i32
+    ambiguous  void
+    values  void
+    arguments  void
+    main  i32
+    Maybe  Maybe<i32>
+    Cup  Cup<i32>
+    Maybe  Maybe<bool>
+    Box  Box<i32>
+    Box  Box<f64>
+    same  i32 -> i32 -> i32
+    same  bool -> bool -> bool
+    same  f64 -> f64 -> f64
+    swap  Box<i32> -> Box<f64> -> i32
+    pointed  i32* -> i32
+    three  i32[3] -> i32
+    pairs  (i32, char) -> i32
+    through  (i32 -> void) -> i32 -> void
+    through  (i32 -> bool) -> i32 -> bool
+    through  (i32 -> char) -> i32 -> char
+    through  (i32 -> i32) -> i32 -> i32
+    same  i32* -> i32* -> i32*
+    one  char* -> char*
+    Two  Two<i32, bool>
+    one  i32 -> i32
+    unwrapped  Maybe<i32> -> i32 -> i32
+    Maybe  Maybe<f64>
+    T  T
+    value  T
+    init  T -> void
+    put  U -> U
+    given  T
+    U  U
+    other  U
+    T  T
+    value  T
+    A  A
+    B  B
+    a  A
+    b  B
+    init  A -> void
+    init  B -> i32 -> void
+    x  A
+    x  B
+    y  i32
+    size  i32
+    init  i32 -> void
+    measure  i32
+    n  i32
+    init  i32 -> void
+    measure  i32
+    wrong  void
+    n  i32
+    a  Base*
+    b  <none>
+    c  <none>
+    x  i32
+    wrong  void
+    a  <none>
+    T  T
+    Nope  Maybe
+    Yes  T -> Maybe
+    Dot  Shape
+    Round  i32 -> Shape
+    Square  i32 -> f64 -> Shape
+    T  T
+    a  T
+    b  T
+    T  T
+    a  T
+    A  A
+    B  B
+    a  Box<A>
+    b  Box<B>
+    T  T
+    U  U
+    f  T -> U
+    x  T
+    T  T
+    p  T*
+    T  T
+    xs  T[3]
+    A  A
+    B  B
+    p  (A, B)
+    T  T
+    m  Maybe<T>
+    other  T
+    n  i32
+    text  char*
+    many  i64
+    p  (i64, bool)
+    x  f32
+    five  i32
+    box  Box<i32>
+    p  i32*
+    f  i32 -> i32
+    g  i32 -> i32
+    k  void
+    __ar0  <none>
+    x  i32
+    five  i32
+    text  char*
+    row  i32[3]
+    short  i32[2]
+    box  Box<i32>
+    real  Box<f64>
+    cup  Cup<i32>
+    a  i32
+    b  <none>
+    c  i32
+    d  <none>
+    e  <none>
+    f  <none>
+    g  i32
+    h  <none>
+    i  <none>
+    j  i32
+    k  <none>
+    l  i32
+    m  <none>
+    n  <none>
+    o  i32
+    p  <none>
+    q  <none>
+    r  void
+    s  bool
+    t  char
+    u  i32
+    v  <none>
+    w  <none>
+    x  i32*
+    y  <none>
+    z  char*
+    aa  bool
+    ab  i32
+    ac  <none>
+    ad  U -> U
+    ae  <none>
+    af  <none>
+    ag  Two<i32, bool>
+    ah  <none>
+    ai  <none>
+    aj  <none>
+    ak  Box<i32>*
+    al  <none>
+    am  <none>
+    an  <none>
+    ao  <none>
+    ap  <none>
+    aq  i32
+    ar  <none>
+    at  <none>
+    x  i32
+    x  i32
+    x  i32
+    x  <none>
+    x  <none>
+    x  <none>
+    five  i32
+    a  Maybe<i32>
+    b  Maybe<i32>
+    c  <none>
+    d  <none>
+    e  Maybe<bool>
+    f  Maybe<i32>
+    g  <none>
+    h  Maybe<i32>
+    i  Maybe<i32>
+    j  <none>
+    k  <none>
+    l  <none>
+    m  i32
+    n  i32
+    o  i32
+    p  Maybe<f64>
+    q  <none>
+    r  <none>
+    s  <none>
+    t  i32 -> Shape
+    u  Shape
+    v  <none>
+    a  <none>
+    b  i32 -> i32
+    c  i32 -> bool
+    d  i32 -> i32
+    e  i32 -> i32
+    f  i32 -> i32
+    g  i32 -> void
+    h  <none>
+    i  i32
+    j  i32 -> i32
+    x  <none>
+    x  i32
+    x  i32
+    x  <none>
+    y  <none>
+    x  bool
+    x  i32
+    x  i32
+    y  i32
+    x  <none>
+    x  <none>
+    x  i32
+    y  i32
+    z  i32 -> i32
+    w  i32
+    five  i32
+    wide  i64
+    a  <none>
+    b  <none>
+    c  <none>
+    d  <none>
+    e  <none>
+    f  <none>
+    g  <none>
+    h  <none>
+    s  Shape
+    maybe  Maybe<i32>
+      i32&
+      i32&
+      f64&
+      <none>
+      i32&
+      f64&
+      <none>
+      <none>
+      i32&
+      <none>
+      <none>
+    n  i32
+    init  i32 -> void
+    from  i32
+    n  i32
+    init  i32 -> void
+    from  i32
+    n  i32
+    init  Meters -> void
+    init  Feet -> void
+    operator+  Meters -> Either
+    operator+  Feet -> Either
+    contains  Meters -> bool
+    contains  Feet -> bool
+    a  Meters
+    b  Feet
+    a  Meters
+    b  Feet
+    a  Meters
+    b  Feet
+    text  char*
+    init  char* -> void
+    from  char*
+    Heavy  i32 -> Weighed
+    Light  i32 -> Weighed
+    n  i32
+    n  bool
+    p  ((i32*, i32), bool)
+    m  Maybe<i32>
+    n  Name
+    f  i32 -> i32
+    five  i32
+    meters  Meters
+    either  Either
+    a  Either
+    b  <none>
+    c  Either
+    d  <none>
+    e  bool
+    f  Either*
+    shape  Maybe<i32> -> i32
+    name  Name -> i32
+    function  (i32 -> i32) -> i32
+    text  char*
+    x  i32
+    five  i32
+    a  Weighed
+    b  Weighed
+    c  <none>
+    d  i32 -> i32
+    x  <none>
+    x  <none>
+    x  <none>
+    x  <none>
+    T  i32
+    Nope  Maybe<i32>
+    Yes  i32 -> Maybe<i32>
+    T  i32
+    value  i32
+    T  bool
+    Nope  Maybe<bool>
+    Yes  bool -> Maybe<bool>
+    T  i32
+    value  i32
+    init  i32 -> void
+    put  U -> U
+    put  bool -> bool
+    put  i32 -> i32
+    given  i32
+    U  U
+    other  U
+    T  f64
+    value  f64
+    init  f64 -> void
+    put  U -> U
+    given  f64
+    U  U
+    other  U
+    T  i32
+    a  i32
+    b  i32
+    T  bool
+    a  bool
+    b  bool
+    T  f64
+    a  f64
+    b  f64
+    A  i32
+    B  f64
+    a  Box<i32>
+    b  Box<f64>
+    T  i32
+    p  i32*
+    T  i32
+    xs  i32[3]
+    A  i32
+    B  char
+    p  (i32, char)
+    T  i32
+    U  void
+    f  i32 -> void
+    x  i32
+    T  i32
+    U  bool
+    f  i32 -> bool
+    x  i32
+    T  i32
+    U  char
+    f  i32 -> char
+    x  i32
+    T  i32
+    U  i32
+    f  i32 -> i32
+    x  i32
+    T  i32*
+    a  i32*
+    b  i32*
+    T  char*
+    a  char*
+    U  bool
+    other  bool
+    U  i32
+    other  i32
+    A  i32
+    B  bool
+    a  i32
+    b  bool
+    init  i32 -> void
+    init  bool -> i32 -> void
+    x  i32
+    x  bool
+    y  i32
+    T  i32
+    a  i32
+    T  i32
+    m  Maybe<i32>
+    other  i32
+    T  f64
+    Nope  Maybe<f64>
+    Yes  f64 -> Maybe<f64>
+  139 types interned
+diagnostics:
+error: no 'init' of Base takes these arguments
+  --> main.hd:56:14
+   |
+56 |         super()
+   |              ^
+error: no 'init' of Base takes these arguments
+  --> main.hd:57:14
+   |
+57 |         super(true)
+   |              ^
+error: Base has no member named 'missing'
+  --> main.hd:59:23
+   |
+59 |         let b = super.missing
+   |                       ^^^^^^^
+error: a method of 'super' is called, not given as a value: through a value it would reach the override
+  --> main.hd:60:23
+   |
+60 |         let c = super.measure
+   |                       ^^^^^^^
+error: 'super' names the base of a class, and this class derives from nothing
+  --> main.hd:66:9
+   |
+66 |         super()
+   |         ^^^^^
+error: 'super' names the base of a class, and this class derives from nothing
+  --> main.hd:67:17
+   |
+67 |         let a = super.x
+   |                 ^^^^^
+error: expected void, found a value
+   --> main.hd:101:13
+    |
+101 |     return f(x)
+    |             ^
+error: 'five' is i32, which cannot be called
+   --> main.hd:155:5
+    |
+155 |     five(3)
+    |     ^^^^
+error: 'level' is i32, which cannot be called
+   --> main.hd:156:5
+    |
+156 |     level(3)
+    |     ^^^^^
+error: cannot find 'missing' in this scope
+   --> main.hd:157:5
+    |
+157 |     missing(3)
+    |     ^^^^^^^
+error: cannot find 'missing' in this scope
+   --> main.hd:158:5
+    |
+158 |     missing.also(3)
+    |     ^^^^^^^
+error: '->' needs a pointer, and this is i32
+   --> main.hd:159:11
+    |
+159 |     five->x
+    |           ^
+error: '->' needs a pointer, and this is Box<i32>
+   --> main.hd:160:10
+    |
+160 |     box->value
+    |          ^^^^^
+error: '->' needs a pointer, and this is Box<i32>
+   --> main.hd:161:10
+    |
+161 |     box->put(3)
+    |          ^^^
+error: i32 cannot be called
+   --> main.hd:162:11
+    |
+162 |     (five)(3)
+    |           ^
+error: cannot find 'missing' in this scope
+   --> main.hd:163:6
+    |
+163 |     (missing)(3)
+    |      ^^^^^^^
+error: this takes 1 argument, and 0 were written
+   --> main.hd:166:5
+    |
+166 |     f()
+    |     ^
+error: this takes 1 argument, and 2 were written
+   --> main.hd:167:5
+    |
+167 |     f(1, 2)
+    |     ^
+error: expected i32, found bool
+   --> main.hd:168:7
+    |
+168 |     f(true)
+    |       ^^^^
+error: expected i32, found a floating point literal
+   --> main.hd:169:7
+    |
+169 |     g(2.5)
+    |       ^^^
+error: expected i32, found char
+   --> main.hd:170:7
+    |
+170 |     g('a')
+    |       ^^^
+error: no 'shown' takes these arguments
+   --> main.hd:173:5
+    |
+173 |     shown("a", five)
+    |     ^^^^^
+error: no 'takes_pair' takes these arguments
+   --> main.hd:175:5
+    |
+175 |     takes_pair((1, 2))
+    |     ^^^^^^^^^^
+error: no 'takes_pair' takes these arguments
+   --> main.hd:176:5
+    |
+176 |     takes_pair((1, true, 2))
+    |     ^^^^^^^^^^
+error: no 'takes_pair' takes these arguments
+   --> main.hd:177:5
+    |
+177 |     takes_pair((five, true))
+    |     ^^^^^^^^^^
+error: no 'float_only' takes these arguments
+   --> main.hd:179:5
+    |
+179 |     float_only(1)
+    |     ^^^^^^^^^^
+error: 'plain' is not generic, so it takes no type arguments
+   --> main.hd:180:5
+    |
+180 |     plain<i32>(3)
+    |     ^^^^^
+error: cannot find 'missing' in the module scope
+   --> main.hd:182:7
+    |
+182 |     ::missing(3)
+    |       ^^^^^^^
+error: cannot find 'plain' in 'other'
+   --> main.hd:184:12
+    |
+184 |     other::plain(3)
+    |            ^^^^^
+error: an array literal is an Array<T>, and 'Array' names nothing here
+   --> main.hd:187:5
+    |
+187 |     [1, 2](3)
+    |     ^
+error: no 'same' takes these arguments
+   --> main.hd:199:13
+    |
+199 |     let b = same(1, true)
+    |             ^^^^
+error: no 'same' takes these arguments
+   --> main.hd:201:13
+    |
+201 |     let d = same(1.5, 2)
+    |             ^^^^
+error: no 'one' takes these arguments
+   --> main.hd:202:13
+    |
+202 |     let e = one()
+    |             ^^^
+error: no 'one' takes these arguments
+   --> main.hd:203:13
+    |
+203 |     let f = one(1, 2)
+    |             ^^^
+error: no 'swap' takes these arguments
+   --> main.hd:205:13
+    |
+205 |     let h = swap(box, five)
+    |             ^^^^
+error: no 'swap' takes these arguments
+   --> main.hd:206:13
+    |
+206 |     let i = swap(box, cup)
+    |             ^^^^
+error: no 'pointed' takes these arguments
+   --> main.hd:208:13
+    |
+208 |     let k = pointed(five)
+    |             ^^^^^^^
+error: no 'three' takes these arguments
+   --> main.hd:210:13
+    |
+210 |     let m = three(short)
+    |             ^^^^^
+error: no 'three' takes these arguments
+   --> main.hd:211:13
+    |
+211 |     let n = three(five)
+    |             ^^^^^
+error: no 'pairs' takes these arguments
+   --> main.hd:213:13
+    |
+213 |     let p = pairs(five)
+    |             ^^^^^
+error: no 'pairs' takes these arguments
+   --> main.hd:214:13
+    |
+214 |     let q = pairs((1, 2, 3))
+    |             ^^^^^
+error: expected void, found a value
+   --> main.hd:215:36
+    |
+215 |     let r = through(|x| { return x * 2 }, five)
+    |                                    ^
+error: no 'one' takes these arguments
+   --> main.hd:219:13
+    |
+219 |     let v = one(|x| { return x })
+    |             ^^^
+error: no 'one' takes these arguments
+   --> main.hd:220:13
+    |
+220 |     let w = one(|x : i32| { x })
+    |             ^^^
+error: nothing here says what 'T' is, so it has to be written: one<...>(...)
+   --> main.hd:222:13
+    |
+222 |     let y = one(null)
+    |             ^^^
+error: no 'put' takes these arguments
+   --> main.hd:227:18
+    |
+227 |     let ac = box.put<bool>(3)
+    |                  ^^^
+error: a type argument list belongs to a call, and this is not one
+   --> main.hd:229:18
+    |
+229 |     let ae = box.put<i32>
+    |                  ^^^
+error: nothing here says what 'B' is, so it has to be written: Two<...>(...)
+   --> main.hd:230:14
+    |
+230 |     let af = Two(1)
+    |              ^^^
+error: nothing here says what 'A' is, so it has to be written: Two<...>(...)
+   --> main.hd:232:14
+    |
+232 |     let ah = Two(true, 3)
+    |              ^^^
+error: nothing here says what 'T' is, so it has to be written: Cup<...>(...)
+   --> main.hd:233:14
+    |
+233 |     let ai = Cup(1)
+    |              ^^^
+error: nothing here says what 'T' is, so it has to be written: Cup<...>(...)
+   --> main.hd:234:14
+    |
+234 |     let aj = Cup()
+    |              ^^^
+error: nothing here says what 'T' is, so it has to be written: Cup<...>(...)
+   --> main.hd:236:18
+    |
+236 |     let al = new Cup(five)
+    |                  ^^^
+error: no 'init' of 'Box' takes these arguments
+   --> main.hd:237:18
+    |
+237 |     let am = new Box()
+    |                  ^^^
+error: no 'init' of 'Box' takes these arguments
+   --> main.hd:238:14
+    |
+238 |     let an = Box(five, five)
+    |              ^^^
+error: cannot find 'missing' in this scope
+   --> main.hd:239:18
+    |
+239 |     let ao = Box(missing)
+    |                  ^^^^^^^
+error: no 'init' of 'Box' takes these arguments
+   --> main.hd:240:14
+    |
+240 |     let ap = Box(|x| { x })
+    |              ^^^
+error: 'one' takes 1 type argument, and 2 were written
+   --> main.hd:242:14
+    |
+242 |     let ar = one<i32, bool>(2)
+    |              ^^^
+error: no 'one' takes these arguments
+   --> main.hd:243:14
+    |
+243 |     let at = one<Missing>(2)
+    |              ^^^
+error: cannot find 'Missing' in this scope
+   --> main.hd:243:18
+    |
+243 |     let at = one<Missing>(2)
+    |                  ^^^^^^^
+error: nothing here says what 'T' is, so the enum has to be written with it: Maybe<...>.Nope
+   --> main.hd:250:13
+    |
+250 |     let c = Nope
+    |             ^^^^
+error: nothing here says what 'T' is, so the enum has to be written with it: Maybe<...>.Nope
+   --> main.hd:251:19
+    |
+251 |     let d = Maybe.Nope
+    |                   ^^^^
+error: no 'Yes' takes these arguments
+   --> main.hd:254:24
+    |
+254 |     let g = Maybe<i32>.Yes(true)
+    |                        ^^^
+error: 'Maybe' takes 1 type argument, and 2 were written
+   --> main.hd:257:13
+    |
+257 |     let j = Maybe<i32, bool>.Nope
+    |             ^^^^^
+error: no 'Yes' takes these arguments
+   --> main.hd:258:13
+    |
+258 |     let k = Yes()
+    |             ^^^
+error: no 'Yes' takes these arguments
+   --> main.hd:259:13
+    |
+259 |     let l = Yes(1, 2)
+    |             ^^^
+error: cannot find 'missing' in this scope
+   --> main.hd:265:13
+    |
+265 |     let r = missing<i32>
+    |             ^^^^^^^
+error: Shape is built from one of its variants, so this needs the variant's name after a '.'
+   --> main.hd:266:13
+    |
+266 |     let s = Shape(3)
+    |             ^^^^^
+error: Shape has no member named 'Missing'
+   --> main.hd:269:19
+    |
+269 |     let v = Shape.Missing
+    |                   ^^^^^^^
+error: nothing says what 'x' is: write its type, or give this closure where a function is expected
+   --> main.hd:272:14
+    |
+272 |     let a = |x| { x }
+    |              ^
+error: expected bool, found i32
+   --> main.hd:274:37
+    |
+274 |     let c : (i32) -> bool = |x| { x + 1 }
+    |                                     ^
+error: this closure takes 2 parameters, and i32 -> i32 takes 1
+   --> main.hd:275:28
+    |
+275 |     let d : (i32) -> i32 = |x, y| { x }
+    |                            ^
+error: 'x' is written bool, and i32 is expected here
+   --> main.hd:276:29
+    |
+276 |     let e : (i32) -> i32 = |x : bool| { 1 }
+    |                             ^
+error: this closure gives back bool, and i32 is expected here
+   --> main.hd:277:28
+    |
+277 |     let f : (i32) -> i32 = |x| -> bool { true }
+    |                            ^
+error: cannot find 'Missing' in this scope
+   --> main.hd:279:18
+    |
+279 |     let h = |x : Missing| { x }
+    |                  ^^^^^^^
+error: nothing says what 'x' is: write its type, or give this closure where a function is expected
+   --> main.hd:280:20
+    |
+280 |     let i : i32 = |x| { x }
+    |                    ^
+error: a range's two ends are the same type, and these are i32 and bool
+   --> main.hd:293:17
+    |
+293 |     let a = five..true
+    |                 ^^
+error: a range's two ends are the same type, and these are i32 and i64
+   --> main.hd:294:17
+    |
+294 |     let b = five..wide
+    |                 ^^
+error: a range counts, and f64 is not a whole number
+   --> main.hd:295:16
+    |
+295 |     let c = 1.5..2.5
+    |                ^^
+error: a range is a Range<T>, and 'Range' names nothing here
+   --> main.hd:296:14
+    |
+296 |     let d = 0..five
+    |              ^^
+error: cannot find 'missing' in this scope
+   --> main.hd:297:13
+    |
+297 |     let e = missing..five
+    |             ^^^^^^^
+error: cannot find 'missing' in this scope
+   --> main.hd:298:20
+    |
+298 |     let f = five...missing
+    |                    ^^^^^^^
+error: a range is a Range<T>, and 'Range' names nothing here
+   --> main.hd:299:14
+    |
+299 |     let g = 0..10
+    |              ^^
+error: a range counts, and char* is not a whole number
+   --> main.hd:300:16
+    |
+300 |     let h = "a".."b"
+    |                ^^
+error: 'Dot' carries 0 things, and this takes 1 apart
+   --> main.hd:318:17
+    |
+318 |         case Dot(x):
+    |                 ^
+error: 'Square' carries 2 things, and this takes 3 apart
+   --> main.hd:321:20
+    |
+321 |         case Square(a, b, c):
+    |                    ^
+error: Shape has no variant named 'Missing'
+   --> main.hd:324:14
+    |
+324 |         case Missing(q):
+    |              ^^^^^^^
+error: cannot find 'missing' in this scope
+   --> main.hd:337:12
+    |
+337 |     switch missing:
+    |            ^^^^^^^
+error: a case over i32 is a written value
+   --> main.hd:342:19
+    |
+342 |         case Round(z):
+    |                   ^
+error: this matches more than one 'init' of Either equally well
+   --> main.hd:443:19
+    |
+443 |     let a = Either(five)
+    |                   ^
+error: this matches more than one 'operator+' equally well
+   --> main.hd:444:20
+    |
+444 |     let b = either + five
+    |                    ^
+error: this matches more than one 'contains' equally well
+   --> main.hd:446:18
+    |
+446 |     let d = five in either
+    |                  ^^
+error: this matches more than one 'init' of Either equally well
+   --> main.hd:448:13
+    |
+448 |     let f = new Either(five)
+    |             ^^^
+error: expected Maybe<i32>, found Maybe<bool>
+   --> main.hd:458:14
+    |
+458 |     shape(Yes(true))
+    |              ^
+error: a literal cannot be Name
+   --> main.hd:462:10
+    |
+462 |     name(3)
+    |          ^
+error: expected i32 -> i32, found ((i32*, i32), bool) -> i32
+   --> main.hd:464:14
+    |
+464 |     function(nested)
+    |              ^^^^^^
+error: 'many' names 2 functions, so which one has to be said by the type written where it goes: 'let f : (A) -> R = ...'
+   --> main.hd:466:5
+    |
+466 |     many = &::many
+    |     ^^^^
+error: no 'nested' takes these arguments
+   --> main.hd:473:5
+    |
+473 |     nested(((null, true), true))
+    |     ^^^^^^
+error: no 'nested' takes these arguments
+   --> main.hd:474:5
+    |
+474 |     nested((null, true))
+    |     ^^^^^^
+error: no 'of_name' takes these arguments
+   --> main.hd:476:5
+    |
+476 |     of_name(3)
+    |     ^^^^^^^
+error: no 'plain' takes these arguments
+   --> main.hd:479:5
+    |
+479 |     plain(1.5)
+    |     ^^^^^
+error: no 'plain' takes these arguments
+   --> main.hd:480:5
+    |
+480 |     plain((1, 2))
+    |     ^^^^^
+error: no 'plain' takes these arguments
+   --> main.hd:481:5
+    |
+481 |     plain((null, 2))
+    |     ^^^^^
+error: no 'plain' takes these arguments
+   --> main.hd:482:5
+    |
+482 |     plain(null)
+    |     ^^^^^
+error: no 'plain' takes these arguments
+   --> main.hd:483:5
+    |
+483 |     plain(|x| { x })
+    |     ^^^^^
+error: no 'plain' takes these arguments
+   --> main.hd:484:5
+    |
+484 |     plain(|x : i32| { x })
+    |     ^^^^^
+error: no 'plain' takes these arguments
+   --> main.hd:485:5
+    |
+485 |     plain(Nope)
+    |     ^^^^^
+error: no 'through' takes these arguments
+   --> main.hd:486:5
+    |
+486 |     through(|x| { x }, null)
+    |     ^^^^^^^
+error: nothing here says what 'T' is, so it has to be written: one<...>(...)
+   --> main.hd:487:5
+    |
+487 |     one(((1, null), 2))
+    |     ^^^
+error: no 'Light' takes these arguments
+   --> main.hd:491:13
+    |
+491 |     let c = Light()
+    |             ^^^^^
+error: cannot find 'Missing' in this scope
+   --> main.hd:492:33
+    |
+492 |     let d : (i32) -> i32 = |x : Missing| { 1 }
+    |                                 ^^^^^^^

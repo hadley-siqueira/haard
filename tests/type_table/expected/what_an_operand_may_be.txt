@@ -1,0 +1,351 @@
+<unnamed>:
+    Fruit  Fruit
+    Tool  Tool
+    Place  Place
+    Length  Length
+    Bag  Bag
+    Pairs  Pairs
+    Plain  Plain
+    count  i32
+    pick  i32 -> i32
+    pick  i64 -> i64
+    apply  (i32 -> i32) -> i32
+    first  (T, i32) -> T
+    shape  T -> T
+    operators  void
+    places  void
+    lengths  void
+    tuples  void
+    functions  void
+    variants  void
+    memberships  void
+    main  i32
+    shape  ((i32, i32), i32) -> ((i32, i32), i32)
+    first  ((i32, bool), i32) -> (i32, bool)
+    first  (char*, i32) -> char*
+    Apple  Fruit
+    Pear  Fruit
+    Lost  Fruit
+    Weight  i32 -> Fruit
+    Many  i32 -> Fruit
+    Saw  Tool
+    Lost  Tool
+    Lost  Place
+    Found  Place
+    size  i32
+    init  i32 -> void
+    init  i64 -> void
+    operator+  i32 -> Length
+    operator+  i64 -> Length
+    grown  i32 -> i32
+    grown  i64 -> i32
+    n  i32
+    n  i64
+    n  i32
+    n  i64
+    n  i32
+    n  i64
+    held  i32
+    contains  i32 -> bool
+    n  i32
+    held  i32
+    contains  i32 -> i32 -> bool
+    contains  i32 -> i64 -> bool
+    n  i32
+    m  i32
+    n  i32
+    m  i64
+    x  i32
+    n  i32
+    n  i64
+    f  i32 -> i32
+    T  T
+    pair  (T, i32)
+    T  T
+    it  T
+    five  i32
+    l  Length
+    a  Length
+    b  Length
+    c  <none>
+    d  <none>
+    e  <none>
+    f  i32
+    at  <none>
+    up  <none>
+    in_brackets  i32*
+    gone  <none>
+    moved  <none>
+    other  <none>
+    unknown_to_all  <none>
+    a  i32*
+    b  i32*
+    c  Length*
+    d  Plain*
+    e  Plain
+    a  ((i32, f64), i32)
+    b  ((i32, i32), i32)
+    c  (i32, bool)
+    d  char*
+    e  <none>
+    f  <none>
+    g  f64
+    h  <none>
+    i  <none>
+    j  i32
+    k  <none>
+    l  <none>
+    m  i32[16]
+    n  i32[]
+    five  i32
+    l  Length
+    p  Length*
+    a  i32
+    b  i32
+    c  i32
+    d  i32
+    e  <none>
+    f  i64 -> i64
+    g  bool -> i64
+    h  <none>
+    i  <none>
+    a  <none>
+    b  Tool
+    c  Fruit
+    d  i32 -> Fruit
+    e  Fruit
+    f  <none>
+    g  bool
+    h  <none>
+    i  <none>
+    j  Fruit
+    k  Fruit
+    bag  Bag
+    pairs  Pairs
+    five  i32
+    many  <none>
+    a  bool
+    b  bool
+    c  <none>
+    d  <none>
+    e  <none>
+    f  <none>
+    g  <none>
+    h  <none>
+    i  <none>
+    j  <none>
+    k  <none>
+    l  <none>
+    T  ((i32, i32), i32)
+    it  ((i32, i32), i32)
+    T  (i32, bool)
+    pair  ((i32, bool), i32)
+    T  char*
+    pair  (char*, i32)
+  62 types interned
+diagnostics:
+error: bits are for a whole number, and this is f64
+   --> main.hd:110:17
+    |
+110 |     let c = 1.5 & 2.5
+    |                 ^
+error: bits are for a whole number, and this is bool
+   --> main.hd:111:18
+    |
+111 |     let d = true | false
+    |                  ^
+error: bits are for a whole number, and this is char
+   --> main.hd:112:17
+    |
+112 |     let e = 'a' ^ 'b'
+    |                 ^
+error: this is a value and not a place, so it has no address
+   --> main.hd:118:14
+    |
+118 |     let up = &(count + 1)
+    |              ^
+error: cannot find 'nothing_named_so' in this scope
+   --> main.hd:120:17
+    |
+120 |     let gone = &nothing_named_so
+    |                 ^^^^^^^^^^^^^^^^
+error: cannot find 'nothing_named_so' in this scope
+   --> main.hd:121:19
+    |
+121 |     let moved = &&nothing_named_so
+    |                   ^^^^^^^^^^^^^^^^
+error: this is a value and not a place, so there is nothing to move from
+   --> main.hd:122:17
+    |
+122 |     let other = &&(count + 1)
+    |                 ^^
+error: 'pick' names 2 functions, so which one has to be said by the type written where it goes: 'let f : (A) -> R = ...'
+   --> main.hd:124:5
+    |
+124 |     pick = 3
+    |     ^^^^
+error: cannot find 'nothing_named_so' in this scope
+   --> main.hd:126:23
+    |
+126 |     unknown_to_all = &nothing_named_so
+    |                       ^^^^^^^^^^^^^^^^
+error: a length is a whole number, and this is bool
+   --> main.hd:129:21
+    |
+129 |     let a = new i32[true]
+    |                     ^^^^
+error: a length is a whole number, and this is f64
+   --> main.hd:130:21
+    |
+130 |     let b = new i32[2.5]
+    |                     ^^^
+error: cannot find 'nothing_named_so' in this scope
+   --> main.hd:131:24
+    |
+131 |     let c = new Length[nothing_named_so]
+    |                        ^^^^^^^^^^^^^^^^
+error: Plain declares no 'init', so it takes no arguments here
+   --> main.hd:132:13
+    |
+132 |     let d = new Plain(3)
+    |             ^^^
+error: Plain declares no 'init', so it takes no arguments here
+   --> main.hd:133:18
+    |
+133 |     let e = Plain(3)
+    |                  ^
+error: nothing here says what 'T' is, so it has to be written: shape<...>(...)
+   --> main.hd:140:13
+    |
+140 |     let e = shape((null, 3))
+    |             ^^^^^
+error: nothing here says what 'T' is, so it has to be written: shape<...>(...)
+   --> main.hd:141:13
+    |
+141 |     let f = shape((nothing_named_so, 3))
+    |             ^^^^^
+error: cannot find 'nothing_named_so' in this scope
+   --> main.hd:141:20
+    |
+141 |     let f = shape((nothing_named_so, 3))
+    |                    ^^^^^^^^^^^^^^^^
+error: ((i32, f64), i32) has 2 elements, so 2 is past the last
+   --> main.hd:143:15
+    |
+143 |     let h = a[2]
+    |               ^
+error: a tuple is indexed by a number written in the source, since each element has a type of its own
+   --> main.hd:144:15
+    |
+144 |     let i = a[count]
+    |               ^^^^^
+error: ((i32, f64), i32) has 2 elements, so 0xf is past the last
+   --> main.hd:146:15
+    |
+146 |     let k = a[0xf]
+    |               ^^^
+error: ((i32, f64), i32) has 2 elements, so 18446744073709551616 is past the last
+   --> main.hd:147:15
+    |
+147 |     let l = a[18446744073709551616]
+    |               ^^^^^^^^^^^^^^^^^^^^
+error: expected i32[16], found i32[2]
+   --> main.hd:148:25
+    |
+148 |     let m : i32[0x10] = {1, 2}
+    |                         ^
+error: 'pick' names 2 functions, so which one has to be said by the type written where it goes: 'let f : (A) -> R = ...'
+   --> main.hd:160:13
+    |
+160 |     let e = pick
+    |             ^^^^
+error: 'pick' names 2 functions, so which one has to be said by the type written where it goes: 'let f : (A) -> R = ...'
+   --> main.hd:162:29
+    |
+162 |     let g : (bool) -> i64 = pick
+    |                             ^^^^
+error: no 'apply' takes these arguments
+   --> main.hd:163:13
+    |
+163 |     let h = apply(nothing_named_so.grown)
+    |             ^^^^^
+error: cannot find 'nothing_named_so' in this scope
+   --> main.hd:163:19
+    |
+163 |     let h = apply(nothing_named_so.grown)
+    |                   ^^^^^^^^^^^^^^^^
+error: no 'apply' takes these arguments
+   --> main.hd:164:13
+    |
+164 |     let i = apply(l.missing)
+    |             ^^^^^
+error: Length has no member named 'missing'
+   --> main.hd:164:21
+    |
+164 |     let i = apply(l.missing)
+    |                     ^^^^^^^
+error: 'Lost' is a variant of Fruit, Tool and Place, so which has to be written before it
+   --> main.hd:167:13
+    |
+167 |     let a = Lost
+    |             ^^^^
+error: cannot apply this to Fruit and Tool
+   --> main.hd:172:19
+    |
+172 |     let f = Apple == Saw
+    |                   ^^
+error: cannot apply this to Fruit and Tool
+   --> main.hd:174:24
+    |
+174 |     let h = Fruit.Lost != Tool.Lost
+    |                        ^^
+error: Fruit has no 'operator<'
+   --> main.hd:175:19
+    |
+175 |     let i = Apple < Pear
+    |                   ^
+error: expected Fruit, found i32 -> Fruit
+   --> main.hd:177:21
+    |
+177 |     let k : Fruit = Many
+    |                     ^^^^
+error: an array literal is an Array<T>, and 'Array' names nothing here
+   --> main.hd:183:16
+    |
+183 |     let many = [1, 2, 3]
+    |                ^
+error: no 'contains' of Bag takes a bool
+   --> main.hd:187:18
+    |
+187 |     let c = true in bag
+    |                  ^^
+error: this matches more than one 'contains' equally well
+   --> main.hd:188:18
+    |
+188 |     let d = five in pairs
+    |                  ^^
+error: cannot find 'nothing_named_so' in this scope
+   --> main.hd:189:21
+    |
+189 |     let e = five in nothing_named_so
+    |                     ^^^^^^^^^^^^^^^^
+error: cannot find 'nothing_named_so' in this scope
+   --> main.hd:190:13
+    |
+190 |     let f = nothing_named_so in bag
+    |             ^^^^^^^^^^^^^^^^
+error: 'in' asks a container what it holds, and i32 is not one
+   --> main.hd:191:15
+    |
+191 |     let g = 5 in five
+    |               ^^
+error: Plain has no 'contains', which is what 'in' asks a container
+   --> main.hd:192:15
+    |
+192 |     let h = 5 in Plain()
+    |               ^^
+error: cannot find 'nothing_named_so' in this scope
+   --> main.hd:195:13
+    |
+195 |     let k = nothing_named_so in many
+    |             ^^^^^^^^^^^^^^^^

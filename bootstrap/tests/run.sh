@@ -24,6 +24,9 @@
 #   collect_types.cpp    build/collect_types       what each declaration wrote
 #                                                  as its type, over every
 #                                                  program of the suites
+#   type_expressions.cpp build/type_expressions    every expression with its
+#                                                  type and what each name in
+#                                                  it means, over the same
 #
 # Each suite runs from its own directory and names a case 'cases/<name>.hd',
 # or 'cases/<name>' where a case is a directory, because that is how its
@@ -263,34 +266,58 @@ echo "collect_types, against the C++ phase on every program of the suites"
     done
 }) > "$build/programs"
 
-if ! haard_objects "$oracle" "${everything[@]}" \
-        || ! g++ -std=c++20 -I"$oracle/src" -o "$build/collect_types" \
-            tests/collect_types.cpp "${HAARD_OBJECTS[@]}"; then
-    printf '%sFAIL%s  the C++ one does not build\n' "$red" "$reset"
-    failed=$((failed + 1))
-else
-    (cd "$oracle" && xargs "$build/collect_types" < "$build/programs") \
-        > "$build/collect_types.cpp.txt" 2>&1
+# programs <tool> <a source of the compiler the C++ one stands in for>...
+programs() {
+    local tool=$1
+    local objects=()
+    local want
+    local got
+    local one
+
+    shift
+
+    for one in "${everything[@]}"; do
+        [[ " $* " == *" $(basename "$one") "* ]] || objects+=("$one")
+    done
+
+    if ! haard_objects "$oracle" "${objects[@]}" \
+            || ! g++ -std=c++20 -I"$oracle/src" -o "$build/$tool" \
+                "tests/$tool.cpp" "${HAARD_OBJECTS[@]}"; then
+        printf '%sFAIL%s  the C++ one does not build\n' "$red" "$reset"
+        failed=$((failed + 1))
+        return
+    fi
+
+    (cd "$oracle" && xargs "$build/$tool" < "$build/programs") \
+        > "$build/$tool.cpp.txt" 2>&1
     want=$?
-    (cd "$oracle" && timeout 60 xargs "$bootstrap/build/collect_types" \
-        < "$build/programs") > "$build/collect_types.hd.txt" 2>&1
+    (cd "$oracle" && timeout 60 xargs "$bootstrap/build/$tool" \
+        < "$build/programs") > "$build/$tool.hd.txt" 2>&1
     got=$?
 
     # cmp first: what they print is large, and a diff of it is only wanted
     # when there is one
     if [ $want -ne 0 ] || [ $got -ne 0 ] || ! cmp -s \
-            "$build/collect_types.cpp.txt" "$build/collect_types.hd.txt"; then
+            "$build/$tool.cpp.txt" "$build/$tool.hd.txt"; then
         printf '%sFAIL%s  the two differ (exits %d and %d)\n' "$red" "$reset" \
             "$want" "$got"
-        diff -u "$build/collect_types.cpp.txt" "$build/collect_types.hd.txt" \
+        diff -u "$build/$tool.cpp.txt" "$build/$tool.hd.txt" \
             | head -40 | indented
         failed=$((failed + 1))
-    else
-        printf '[  1/1] %sPASS%s  %d programs\n' "$green" "$reset" \
-            "$(wc -l < "$build/programs")"
-        passed=$((passed + 1))
+        return
     fi
-fi
+
+    printf '[  1/1] %sPASS%s  %d programs\n' "$green" "$reset" \
+        "$(wc -l < "$build/programs")"
+    passed=$((passed + 1))
+}
+
+programs collect_types
+
+echo
+echo "type_expressions, against the C++ phase on every program of the suites"
+
+programs type_expressions for_each_lowerer.cpp
 
 echo
 

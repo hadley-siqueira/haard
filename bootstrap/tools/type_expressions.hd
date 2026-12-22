@@ -1,0 +1,342 @@
+# hdc.tools.type_expressions -- programs with every expression given a type and
+# every name in it a declaration, and no phase after that.
+#
+# The twin of ../tests/type_expressions.cpp, and its output is the same byte for
+# byte: each name with its type, what every node was found to be, and the
+# diagnostics. No loop and no 'switch' is taken apart, which is a later phase's.
+#
+#   type_expressions [<table.tbl, haard.pkg or -> <entry>]...
+import std.path
+import hdc.ast.ast_node
+import hdc.ast_query.ast_query
+import hdc.compilation.compilation
+import hdc.module.module
+import hdc.module_finder.module_finder
+import hdc.symbol_table.symbol_table
+import hdc.type_table.expression_typer
+import hdc.type_table.type_collector
+import hdc.type_table.type_namer
+import hdc.type_table.type_table
+
+def main : i32
+    @args : String[]
+
+    let i = 1
+
+    while i + 1 < args.length():
+        show(args[i], args[i + 1])
+        i += 2
+
+    return 0
+
+def show : void
+    @table : String
+    @entry : String
+
+    let program : Compilation
+    let found = true
+
+    println("=== ${entry}")
+
+    if extension(table) == String(".pkg"):
+        found = program.set_package(table)
+    elif table != String("-"):
+        found = program.set_roots(table)
+
+    # a table with no root for the file has nothing to say here
+    if found and table != String("-"):
+        found = program.finder.root_of_file(entry) != INVALID_ROOT
+
+    if not found:
+        println("no program")
+        return
+
+    program.build(entry)
+
+    let types : TypeCollector
+    let walker : Walker
+    let i = 0
+
+    types.set_compilation(&program)
+    walker.set_compilation(&program, &types)
+
+    # the written pass has nothing left to do, and says where it stopped
+    while i < program.modules.length():
+        if program.modules[i]->parsed:
+            types.collected.add(i, program.modules[i]->symbols.candidates.length())
+
+        i += 1
+
+    infer_all(&program, types)
+
+    while walker.walk_all():
+        infer_all(&program, types)
+
+    i = 0
+
+    while i < program.modules.length():
+        if program.modules[i]->parsed:
+            println("module ${i}")
+            print_names(&program, i)
+            print_nodes(&program, types, i)
+
+        i += 1
+
+    print(program.text_of_diagnostics())
+
+def infer_all : void
+    @program : Compilation*
+    @types : TypeCollector&
+
+    let grew = true
+
+    while grew:
+        let i = 0
+
+        grew = false
+
+        while i < program->modules.length():
+            if program->modules[i]->parsed and types.infer(i):
+                grew = true
+
+            i += 1
+
+# Types what stands in a statement, the way a checker of statements would and
+# with nothing checked
+class Walker:
+    program : Compilation*
+    typer : ExpressionTyper
+    module : Module*
+    index : i32
+    query : AstQuery
+    done : Hash<i32, bool>
+
+    def init : void
+        program = null
+
+    def set_compilation : void
+        @which : Compilation*
+        @types : TypeCollector*
+
+        program = which
+        typer.set_compilation(which)
+        typer.set_collector(types)
+
+    # every declaration, and every method cloned into one, not walked yet
+    def walk_all : bool
+        let worked = false
+
+        index = 0
+
+        while index < program->modules.length():
+            module = program->modules[index]
+            query.set_module(module)
+            typer.set_module(index)
+
+            if module->parsed:
+                for node in query.get_declarations():
+                    worked = walk_once(node) or worked
+
+                    for member in query.get_members(node):
+                        worked = walk_once(member) or worked
+
+            index += 1
+
+        return worked
+
+    def walk_once : bool
+        @node : i32
+
+        let key = node * 128 + index
+
+        if done.has(key):
+            return false
+
+        done.add(key, true)
+
+        if query.kind_of(node) == AstNodeKind.Function:
+            walk(node, scope_around(node), INVALID_TYPE)
+
+        return true
+
+    def scope_around : i32
+        @node : i32
+
+        return module->symbols.scopes[module->symbols.scope_owned_by(node)].parent
+
+    def walk : void
+        @node : i32
+        @scope : i32
+        @result : i32
+
+        let opened = module->symbols.scope_owned_by(node)
+        let first = query.first_child(node)
+
+        if opened != 0:
+            scope = opened
+
+        switch query.kind_of(node):
+            case Function:
+                result = result_of(module->symbols.candidates[module->symbols.candidate_of(node)].type)
+
+            case Closure:
+                result = result_of(module->resolutions.get(node).type)
+
+            case Return:
+                typer.type_of(index, scope, first, result)
+
+            case If:
+            case Elif:
+            case While:
+            case ForCondition:
+                typer.type_of(index, scope, first, module->types.builtin(BUILTIN_BOOL))
+
+            case Switch:
+                typer.type_of(index, scope, first, INVALID_TYPE)
+
+            case ForHead:
+                for child in query.get_children(node):
+                    if query.kind_of(child) == AstNodeKind.In:
+                        typer.type_of(index, scope, query.sibling_of(query.first_child(child)), INVALID_TYPE)
+
+            case Block:
+            case ForIncrement:
+                for child in query.get_children(node):
+                    if not query.is_a_statement(query.kind_of(child)):
+                        typer.type_of(index, scope, child, INVALID_TYPE)
+
+            default:
+                if is_an_assignment(query.kind_of(node)):
+                    assign(node, scope)
+
+        for child in query.get_children(node):
+            walk(child, scope, result)
+
+    def result_of : i32
+        @type : i32
+
+        if not module->types.is_a(type, TypeKind.Function):
+            return INVALID_TYPE
+
+        return module->types.get_arguments(type).pop()
+
+    def assign : void
+        @node : i32
+        @scope : i32
+
+        let left = query.first_child(node)
+        let right = query.sibling_of(left)
+        let to = module->types.value_of(typer.type_of(index, scope, left, INVALID_TYPE))
+
+        typer.type_of(index, scope, right, to)
+
+        if module->types.is_a(to, TypeKind.Named):
+            typer.overloaded(scope, node, to, right, true)
+        else:
+            typer.refuse_a_constant(query.kind_of(node), right, to)
+
+        typer.given_to(right, to)
+
+    def is_an_assignment : bool
+        @kind : AstNodeKind
+
+        switch kind:
+            case Assignment:
+            case PlusAssignment:
+            case MinusAssignment:
+            case TimesAssignment:
+            case DivisionAssignment:
+            case IntegerDivisionAssignment:
+            case ModuloAssignment:
+            case BitwiseAndAssignment:
+            case BitwiseOrAssignment:
+            case BitwiseXorAssignment:
+            case BitwiseLeftShiftAssignment:
+            case BitwiseRightShiftAssignment:
+            case BitwiseUnsignedRightShiftAssignment:
+                return true
+
+            default:
+                return false
+
+def print_names : void
+    @program : Compilation*
+    @index : i32
+
+    let module = program->modules[index]
+    let table = &module->symbols
+    let namer : TypeNamer
+    let scope = 1
+
+    namer.compilation = program
+
+    while scope < table->scopes.length():
+        let at = table->scopes[scope].symbols
+
+        while at != 0:
+            let one = table->symbols[at].candidates
+
+            while one != 0:
+                let found = table->candidates[one]
+
+                println("  ${scope} ${module->strings.get_text(table->symbols[at].name)} #${one} : ${found.type} ${namer.name_of(index, found.type)} (${found.base})")
+                one = found.next
+
+            at = table->symbols[at].next
+
+        scope += 1
+
+    for made in module->instantiations:
+        println("  ${made.origin} made ${made.made}")
+
+# Every node something was found of: its type, the declaration it means, and
+# what the phases after this one ask of it. Numbered as the tree is read, since
+# the nodes a pass makes are pushed in an order that means nothing
+def print_nodes : void
+    @program : Compilation*
+    @types : TypeCollector&
+    @index : i32
+
+    let module = program->modules[index]
+    let count = 0
+
+    types.typer.set_module(index)
+    print_node(module, types, module->ast.root, count)
+    println("  ${module->ast.nodes.length()} nodes, ${module->types.get_count()} types")
+
+def print_node : void
+    @module : Module*
+    @types : TypeCollector&
+    @node : i32
+    @count : i32&
+
+    let found = module->resolutions.get(node)
+
+    count += 1
+
+    if found.type != 0 or found.candidate != 0:
+        let line = "  ${count}: ${found.type} ${found.module}.${found.candidate}"
+        let variant = module->waiting_variant(node)
+
+        if module->held_in_temporary(node):
+            line.append(" held")
+
+        if variant.candidate != 0:
+            line.append(" waited for ${variant.module}.${variant.candidate}")
+
+        if module->waits_as_function(node):
+            line.append(" waited")
+
+        if types.typer.is_place(node):
+            line.append(" place")
+
+        if types.typer.is_temporary(node):
+            line.append(" temporary")
+
+        println(line)
+
+    let child = module->ast.node(node).children
+
+    while child != 0:
+        print_node(module, types, child, count)
+        child = module->ast.node(child).sibling

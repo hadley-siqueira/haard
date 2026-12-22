@@ -1,0 +1,199 @@
+# What each operator, place, tuple, function value, variant and 'in' says when
+# it is given what it does not take, and what it is when it does
+enum Fruit:
+    Apple
+    Pear
+    Lost
+    Weight : i32 = 3
+    Many : i32
+
+enum Tool:
+    Saw
+    Lost
+
+enum Place:
+    Lost
+    Found
+
+class Length:
+    size : i32
+
+    def init : void
+        @n : i32
+
+        size = n
+
+    def init : void
+        @n : i64
+
+        size = 0
+
+    def operator+ : Length
+        @n : i32
+
+        return Length(n)
+
+    def operator+ : Length
+        @n : i64
+
+        return Length(size)
+
+    def grown : i32
+        @n : i32
+
+        return n + size
+
+    def grown : i32
+        @n : i64
+
+        return size
+
+class Bag:
+    held : i32
+
+    def contains : bool
+        @n : i32
+
+        return n == held
+
+class Pairs:
+    held : i32
+
+    def contains : bool
+        @n : i32
+        @m : i32 = 0
+
+        return n == held
+
+    def contains : bool
+        @n : i32
+        @m : i64 = 0
+
+        return n == held
+
+struct Plain:
+    x : i32
+
+let count : i32 = 4
+
+def pick : i32
+    @n : i32
+
+    return n
+
+def pick : i64
+    @n : i64
+
+    return n
+
+def apply : i32
+    @f : (i32) -> i32
+
+    return f(1)
+
+def first<T> : T
+    @pair : (T, i32)
+
+    return pair[0]
+
+def shape<T> : T
+    @it : T
+
+    return it
+
+def operators : void
+    let five : i32 = 5
+    let l = Length(five)
+
+    let a = l + 1
+    let b = Length(1)
+    let c = 1.5 & 2.5
+    let d = true | false
+    let e = 'a' ^ 'b'
+    let f = five & 3
+
+def places : void
+    ::count = 5
+    let at = &::count
+    let up = &(count + 1)
+    let in_brackets = &(count)
+    let gone = &nothing_named_so
+    let moved = &&nothing_named_so
+    let other = &&(count + 1)
+
+    pick = 3
+    ::pick = 3
+    unknown_to_all = &nothing_named_so
+
+def lengths : void
+    let a = new i32[true]
+    let b = new i32[2.5]
+    let c = new Length[nothing_named_so]
+    let d = new Plain(3)
+    let e = Plain(3)
+
+def tuples : void
+    let a = ((1, 2.5), 3)
+    let b = shape(((1, 2), 3))
+    let c = first(((1, true), 3))
+    let d = first(("a", 3))
+    let e = shape((null, 3))
+    let f = shape((nothing_named_so, 3))
+    let g = a[0][1]
+    let h = a[2]
+    let i = a[count]
+    let j = a[0x1]
+    let k = a[0xf]
+    let l = a[18446744073709551616]
+    let m : i32[0x10] = {1, 2}
+    let n : i32[4294967298]
+
+def functions : void
+    let five : i32 = 5
+    let l = Length(five)
+    let p = &l
+
+    let a = apply(pick)
+    let b = apply(l.grown)
+    let c = apply(p->grown)
+    let d = apply(p.grown)
+    let e = pick
+    let f : (i64) -> i64 = pick
+    let g : (bool) -> i64 = pick
+    let h = apply(nothing_named_so.grown)
+    let i = apply(l.missing)
+
+def variants : void
+    let a = Lost
+    let b : Tool = Lost
+    let c = Weight
+    let d = Many
+    let e = Many(3)
+    let f = Apple == Saw
+    let g = Apple == Pear
+    let h = Fruit.Lost != Tool.Lost
+    let i = Apple < Pear
+    let j : Fruit = Weight
+    let k : Fruit = Many
+
+def memberships : void
+    let bag : Bag
+    let pairs : Pairs
+    let five : i32 = 5
+    let many = [1, 2, 3]
+
+    let a = five in bag
+    let b = 5 in bag
+    let c = true in bag
+    let d = five in pairs
+    let e = five in nothing_named_so
+    let f = nothing_named_so in bag
+    let g = 5 in five
+    let h = 5 in Plain()
+    let i = 5 in many
+    let j = "a" in many
+    let k = nothing_named_so in many
+    let l = 5 not in many
+
+def main : i32
+    return 0

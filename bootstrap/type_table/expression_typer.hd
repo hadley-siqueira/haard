@@ -1,0 +1,2989 @@
+# hdc.type_table.expression_typer -- the type of every expression, and which
+# declaration each name and call in it meant, both written in the module's
+# ResolutionTable.
+#
+# The twin of src/haard/type_table/expression_typer.cpp, function by function,
+# and the reasons are written there. 'expected' is what the place an expression
+# stands in asks for, INVALID_TYPE when it asks for nothing.
+import hdc.token.token
+import hdc.ast.ast_node
+import hdc.ast_query.ast_query
+import hdc.compilation.compilation
+import hdc.module.module
+import hdc.name_resolver.name_resolver
+import hdc.name_resolver.overload_resolver
+import hdc.resolution_table.resolution_table
+import hdc.string_table.string_table
+import hdc.symbol_table.symbol_table
+import hdc.type_table.coercion
+import hdc.type_table.type_builder
+import hdc.type_table.type_collector
+import hdc.type_table.type_namer
+import hdc.type_table.type_table
+
+# What each type parameter of a generic was found to be (record 0059)
+class Bound:
+    parameters : Array<Candidacy>
+    types : Array<i32>
+
+    # INVALID_TYPE while nothing says
+    def type_of : i32
+        @owner : i32
+        @parameter : i32
+
+        let i = 0
+
+        while i < parameters.length():
+            if parameters[i].candidate == parameter and parameters[i].module == owner:
+                return types[i]
+
+            i += 1
+
+        return INVALID_TYPE
+
+    def bind : void
+        @owner : i32
+        @parameter : i32
+        @type : i32
+
+        parameters.add(candidacy(owner, parameter))
+        types.add(type)
+
+class ExpressionTyper:
+    compilation : Compilation*
+    resolver : NameResolver
+    overloads : OverloadResolver
+    builder : TypeBuilder
+    coercion : Coercion
+    namer : TypeNamer
+
+    # who types a closure's locals and a clone's signatures
+    collector : TypeCollector*
+
+    # the module being typed, and questions about its tree
+    module : Module*
+    index : i32
+    query : AstQuery
+
+    # two arguments that say two things of one type parameter, for whoever
+    # reports that nothing takes them
+    conflict : String
+
+    def init : void
+        compilation = null
+        collector = null
+        module = null
+        index = 0
+
+    def set_collector : void
+        @who : TypeCollector*
+
+        collector = who
+        builder.collector = who
+
+    def set_compilation : void
+        @program : Compilation*
+
+        compilation = program
+        resolver.compilation = program
+        overloads.set_compilation(program)
+        builder.set_compilation(program)
+        coercion.set_compilation(program)
+        namer.compilation = program
+
+    def set_module : void
+        @where : i32
+
+        index = where
+        module = compilation->modules[where]
+        query.set_module(module)
+
+    # Typing may instantiate, and a clone is inferred where it is made: this
+    # typer is asked about another module in the middle of this one, so it goes
+    # back to the one it was in
+    def type_of : i32
+        @where : i32
+        @scope : i32
+        @node : i32
+        @expected : i32
+
+        let nested = module != null
+        let held = index
+
+        set_module(where)
+
+        let result = typed(scope, node, expected)
+
+        if nested:
+            set_module(held)
+
+        return result
+
+    # the same in the module it is already in, and the one place an
+    # expression's type is written down
+    def typed : i32
+        @scope : i32
+        @node : i32
+        @expected : i32
+
+        if node == 0:
+            return INVALID_TYPE
+
+        let result = work(scope, node, expected)
+
+        module->resolutions.set_type(node, result)
+
+        return result
+
+    def work : i32
+        @scope : i32
+        @node : i32
+        @expected : i32
+
+        let types = &module->types
+
+        switch query.kind_of(node):
+            case IntegerLiteral:
+                return literal(node, expected, BUILTIN_I32)
+
+            case FloatLiteral:
+                return literal(node, expected, BUILTIN_F64)
+
+            case CharLiteral:
+                return literal(node, expected, BUILTIN_CHAR)
+
+            case True:
+            case False:
+                return types->builtin(BUILTIN_BOOL)
+
+            case SymbolLiteral:
+                return types->builtin(BUILTIN_SYMBOL)
+
+            case Identifier:
+                return identifier(scope, node, expected)
+
+            case Parenthesis:
+                return typed(scope, query.first_child(node), expected)
+
+            case Plus:
+            case Minus:
+            case Times:
+            case Division:
+            case IntegerDivision:
+            case Modulo:
+            case Power:
+                return binary(scope, node, expected, false)
+
+            case BitwiseAnd:
+            case BitwiseOr:
+            case BitwiseXor:
+            case BitwiseLeftShift:
+            case BitwiseRightShift:
+            case BitwiseUnsignedRightShift:
+                return bitwise(scope, node, expected)
+
+            case Equal:
+            case NotEqual:
+            case LessThan:
+            case GreaterThan:
+            case LessThanOrEqual:
+            case GreaterThanOrEqual:
+                return binary(scope, node, INVALID_TYPE, true)
+
+            case LogicalAnd:
+            case LogicalOr:
+                return logical(scope, node, false)
+
+            case LogicalNot:
+            case LogicalNotOperator:
+                return logical(scope, node, true)
+
+            case In:
+            case NotIn:
+                return membership(scope, node)
+
+            case GenericName:
+                return generic_enum(scope, node)
+
+            case Dot:
+                return member(scope, node, false, expected)
+
+            case Arrow:
+                return member(scope, node, true, expected)
+
+            case Call:
+                return call(scope, node, expected)
+
+            case This:
+                let type = this_type(scope)
+
+                if type == INVALID_TYPE:
+                    module->report(node, "'this' is written outside a class, where there is no object to name")
+
+                return type
+
+            # 'super.value()' is the base's method, called without dispatch
+            case Super:
+                let base = base_of(scope, node)
+
+                if base == INVALID_TYPE:
+                    return INVALID_TYPE
+
+                return types->pointer(base)
+
+            case Index:
+                return subscript(scope, node)
+
+            case AddressOf:
+                return address_of(scope, node)
+
+            case Move:
+                return moved(scope, node)
+
+            case Dereference:
+                return dereference(scope, node)
+
+            # the '1' of '-1' in an i64 place is an i64 literal
+            case UnaryMinus:
+            case UnaryPlus:
+            case BitwiseNot:
+                return typed(scope, query.first_child(node), expected)
+
+            case PreIncrement:
+            case PreDecrement:
+            case PostIncrement:
+            case PostDecrement:
+                let operand = typed(scope, query.first_child(node), expected)
+
+                if operand != INVALID_TYPE and not is_place(query.first_child(node)):
+                    module->report(node, "this is a value and not a place, so there is nothing to change")
+
+                return operand
+
+            case Cast:
+                return cast(scope, node)
+
+            case InclusiveRange:
+            case ExclusiveRange:
+                return range(scope, node)
+
+            case New:
+                return allocation(scope, node)
+
+            # what is measured is a TYPE, and it is recorded on the operand
+            case Sizeof:
+                let measured = builder.build(index, scope, query.first_child(node))
+
+                module->resolutions.set_type(query.first_child(node), measured)
+
+                return types->builtin(BUILTIN_USIZE)
+
+            case Delete:
+            case DeleteArray:
+                let given = typed(scope, query.first_child(node), INVALID_TYPE)
+
+                if given != INVALID_TYPE and not types->is_a(types->value_of(given), TypeKind.Pointer):
+                    module->report(node, "only a pointer can be deleted, and this is ${name_of(given)}")
+
+                return types->builtin(BUILTIN_VOID)
+
+            case NullLiteral:
+                return null_literal(node, expected)
+
+            # a 'char*' when nothing asks, and where a class is asked for a
+            # construction of it (record 0037)
+            case StringLiteral:
+                let own = types->pointer(types->builtin(BUILTIN_CHAR))
+                let wanted = types->value_of(expected)
+
+                if types->is_a(wanted, TypeKind.Named) and constructed_by_one(node, wanted, own):
+                    return wanted
+
+                return own
+
+            case List:
+                return sequence(scope, node, expected, false)
+
+            case Array:
+                return sequence(scope, node, expected, true)
+
+            case Tuple:
+                return tuple(scope, node, expected)
+
+            case Closure:
+                return closure(scope, node, expected)
+
+            default:
+                return INVALID_TYPE
+
+    # the T of an 'Array<T>', which is a clone and carries it on the record
+    # that made it; INVALID_TYPE for anything with no single argument
+    def argument_of_instantiation : i32
+        @type : i32
+
+        let entry = module->types.get(type)
+
+        if entry.kind != TypeKind.Named:
+            return INVALID_TYPE
+
+        let holder = compilation->modules[entry.module]
+        let made = holder->instantiation_of(entry.subject)
+
+        if made < 0 or holder->instantiations[made].arguments.length() != 1:
+            return INVALID_TYPE
+
+        return builder.translate(index, entry.module, holder->instantiations[made].arguments[0])
+
+    def element_of : i32
+        @type : i32
+
+        if module->types.is_a(type, TypeKind.Array) or module->types.is_a(type, TypeKind.Pointer):
+            return module->types.first_argument(type)
+
+        return INVALID_TYPE
+
+    # Record 0034: what a class says an operator means on it. 'quiet' is for
+    # who asks only whether there is one
+    def overloaded : i32
+        @scope : i32
+        @node : i32
+        @left : i32
+        @right : i32
+        @quiet : bool = false
+
+        let wanted = String(operator_name(query.kind_of(node)))
+        let arguments : Array<Argument>
+
+        if wanted.is_empty():
+            return INVALID_TYPE
+
+        let candidates = members_named(left, wanted)
+
+        if candidates.is_empty():
+            return INVALID_TYPE
+
+        if right != 0:
+            let kind = query.kind_of(right)
+
+            if is_a_number(kind) or kind == AstNodeKind.NullLiteral:
+                arguments.add(argument(right, INVALID_TYPE, true))
+            else:
+                arguments.add(argument(right, typed(scope, right, INVALID_TYPE), false))
+
+        let chosen = overloads.choose(index, candidates, arguments)
+
+        if chosen.status != OverloadStatus.Found:
+            if not quiet and chosen.status == OverloadStatus.Ambiguous:
+                module->report(node, "this matches more than one '${wanted}' equally well")
+            elif not quiet:
+                module->report(node, "no '${wanted}' takes these operands")
+
+            return INVALID_TYPE
+
+        module->resolutions.set_declaration(node, chosen.module, chosen.candidate)
+
+        let i = 0
+
+        while i < arguments.length() and i < chosen.parameters.length():
+            let given = arguments[i].node
+            let value = module->types.value_of(chosen.parameters[i])
+
+            if arguments[i].literal:
+                module->resolutions.set_type(given, value)
+
+            # once more against the parameter that won: ranking it made it a
+            # 'char*' again
+            if query.kind_of(given) == AstNodeKind.StringLiteral:
+                typed(scope, given, value)
+
+            given_to(given, chosen.parameters[i])
+            i += 1
+
+        return chosen.result
+
+    def subscript : i32
+        @scope : i32
+        @node : i32
+
+        let types = &module->types
+        let left = types->value_of(typed(scope, query.first_child(node), INVALID_TYPE))
+
+        if left == INVALID_TYPE:
+            return INVALID_TYPE
+
+        if types->is_a(left, TypeKind.Tuple):
+            return tuple_element(node, left)
+
+        let element = element_of(left)
+
+        # the builtin shapes first, so that nothing a pointer or an array does
+        # can be taken over by a method
+        if element == INVALID_TYPE:
+            let overload = overloaded(scope, node, left, second_child(node))
+
+            if overload == INVALID_TYPE:
+                module->report(node, "${name_of(left)} cannot be indexed")
+
+            return overload
+
+        typed(scope, second_child(node), INVALID_TYPE)
+
+        return element
+
+    # the address of a reference is the address of what it names (record 0035)
+    def address_of : i32
+        @scope : i32
+        @node : i32
+
+        let inner = typed(scope, query.first_child(node), INVALID_TYPE)
+
+        if inner == INVALID_TYPE:
+            return INVALID_TYPE
+
+        if not is_place(query.first_child(node)):
+            module->report(node, "this is a value and not a place, so it has no address")
+            return INVALID_TYPE
+
+        return module->types.pointer(module->types.value_of(inner))
+
+    # '&&x' (record 0066)
+    def moved : i32
+        @scope : i32
+        @node : i32
+
+        let inner = typed(scope, query.first_child(node), INVALID_TYPE)
+
+        if inner == INVALID_TYPE:
+            return INVALID_TYPE
+
+        if not is_place(query.first_child(node)):
+            module->report(node, "this is a value and not a place, so there is nothing to move from")
+            return INVALID_TYPE
+
+        return module->types.move_reference(module->types.value_of(inner))
+
+    # Whether an expression names somewhere a value is kept, which is what an
+    # assignment writes and '&' takes the address of. Asked after it was typed
+    def is_place : bool
+        @node : i32
+
+        if node == 0:
+            return true
+
+        let resolved = module->resolutions.get(node)
+
+        switch query.kind_of(node):
+            case Parenthesis:
+                return is_place(query.first_child(node))
+
+            case Dereference:
+                return true
+
+            # an 'operator[]' is a call, and a place when it gives back a 'T&'
+            case Index:
+                return resolved.candidate == 0 or gives_a_reference(resolved.type)
+
+            case Identifier:
+            case Scope:
+                return names_storage(node)
+
+            case Dot:
+            case Arrow:
+                let member = second_child(node)
+
+                return query.kind_of(member) != AstNodeKind.GenericName and names_storage(member)
+
+            default:
+                return gives_a_reference(resolved.type)
+
+    # A variable, a parameter or a field. One nothing was recorded for was
+    # reported already, or is being declared (record 0027)
+    def names_storage : bool
+        @node : i32
+
+        if query.kind_of(node) == AstNodeKind.Scope:
+            node = last_name(node)
+
+        let resolved = module->resolutions.get(node)
+
+        if resolved.candidate == 0:
+            return true
+
+        switch kind_of_candidate(candidacy(resolved.module, resolved.candidate)):
+            case Variable:
+            case Param:
+            case Field:
+                return true
+
+            default:
+                return false
+
+    # Whether it is a value with no name, which is built in what it
+    # initialises and never copied. Asked after it was typed
+    def is_temporary : bool
+        @node : i32
+
+        switch query.kind_of(node):
+            case Parenthesis:
+                return is_temporary(query.first_child(node))
+
+            case Call:
+                let type = module->resolutions.get(node).type
+
+                return type != INVALID_TYPE and module->types.value_of(type) == type
+
+            case StringLiteral:
+            case List:
+            case Array:
+                return true
+
+            default:
+                return false
+
+    def gives_a_reference : bool
+        @type : i32
+
+        return module->types.is_a(type, TypeKind.Reference)
+
+    def dereference : i32
+        @scope : i32
+        @node : i32
+
+        let inner = typed(scope, query.first_child(node), INVALID_TYPE)
+        let pointer = module->types.value_of(inner)
+
+        if inner == INVALID_TYPE:
+            return INVALID_TYPE
+
+        if not module->types.is_a(pointer, TypeKind.Pointer):
+            module->report(node, "'*' needs a pointer, and this is ${name_of(inner)}")
+            return INVALID_TYPE
+
+        return module->types.first_argument(pointer)
+
+    # Pointed at the 'as', since a composite type node has no token
+    def cast : i32
+        @scope : i32
+        @node : i32
+
+        let from = typed(scope, query.first_child(node), INVALID_TYPE)
+        let to = builder.build(index, scope, second_child(node))
+
+        if from != INVALID_TYPE and to != INVALID_TYPE and not may_cast(from, to):
+            module->report(node, "there is no cast from ${name_of(from)} to ${name_of(to)}")
+            return INVALID_TYPE
+
+        return to
+
+    # Record 0049's closed list: a number to a number, a pointer to a pointer,
+    # a pointer and a whole number it fits in either way, up or down a chain of
+    # bases, and a symbol to a 'char*'
+    def may_cast : bool
+        @from : i32
+        @to : i32
+
+        let types = &module->types
+        let source = types->get(from)
+
+        if from == to:
+            return true
+
+        # not a program yet inside a generic nobody instantiated (record 0002)
+        if source.kind == TypeKind.Generic or types->is_a(to, TypeKind.Generic):
+            return true
+
+        if is_a_number_type(from) and is_a_number_type(to):
+            return true
+
+        let from_pointer = source.kind == TypeKind.Pointer
+        let to_pointer = types->is_a(to, TypeKind.Pointer)
+
+        if from_pointer and to_pointer:
+            return true
+
+        if (from_pointer and holds_a_pointer(to)) or (to_pointer and holds_a_pointer(from)):
+            return true
+
+        if from == types->builtin(BUILTIN_SYMBOL) and to_pointer and is_char(types->first_argument(to)):
+            return true
+
+        if one_derives_from_the_other(from, to):
+            return true
+
+        # a reference casts wherever what it names does (record 0035)
+        let read = types->value_of(from)
+        let into = types->value_of(to)
+
+        return (read != from or into != to) and may_cast(read, into)
+
+    def is_char : bool
+        @type : i32
+
+        return type == module->types.builtin(BUILTIN_CHAR)
+
+    def holds_a_pointer : bool
+        @type : i32
+
+        let entry = module->types.get(type)
+
+        return entry.kind == TypeKind.Builtin and is_a_whole_number(entry.subject) and bits_of(entry.subject) == 64
+
+    # 'void' holds nothing and a symbol is a name
+    def is_a_number_type : bool
+        @type : i32
+
+        let entry = module->types.get(type)
+
+        return entry.kind == TypeKind.Builtin and entry.subject != BUILTIN_VOID and entry.subject != BUILTIN_SYMBOL
+
+    # through as many pointers and references on both sides, and at least one:
+    # a class by value would be sliced
+    def one_derives_from_the_other : bool
+        @from : i32
+        @to : i32
+
+        let depth = 0
+
+        while wraps(from) and wraps(to):
+            from = module->types.first_argument(from)
+            to = module->types.first_argument(to)
+            depth += 1
+
+        return depth > 0 and (coercion.climb(index, from, to) >= 0 or coercion.climb(index, to, from) >= 0)
+
+    def wraps : bool
+        @type : i32
+
+        return module->types.is_a(type, TypeKind.Pointer) or module->types.is_a(type, TypeKind.Reference)
+
+    # 'new T(...)' runs an 'init', and 'new T[n]' is a 'T*' (record 0028)
+    def allocation : i32
+        @scope : i32
+        @node : i32
+
+        let types = &module->types
+        let written = query.first_child(node)
+        let list = second_child(node)
+
+        # a generic class with nothing between '<' and '>' is solved before the
+        # type is built, where the bare name is an arity error (record 0060)
+        if query.kind_of(written) == AstNodeKind.NamedType and second_child(written) == 0:
+            let chosen = builder.type_symbol(callee_of(scope, query.first_child(written)))
+
+            if is_a_generic_class(chosen):
+                let solved = solved_class(scope, node, name_of_callee(query.first_child(written)), chosen, list)
+
+                if solved == INVALID_TYPE:
+                    return INVALID_TYPE
+
+                return types->pointer(solved)
+
+        let made = builder.build(index, scope, written)
+
+        initialisation(scope, node, made, construction_arguments(scope, list))
+
+        if made == INVALID_TYPE:
+            return INVALID_TYPE
+
+        # the length is an expression under a type node, and typed only here
+        if query.kind_of(written) == AstNodeKind.ArrayType:
+            let length = second_child(written)
+            let counted = typed(scope, length, INVALID_TYPE)
+
+            if counted != INVALID_TYPE and not is_whole(counted):
+                module->report(length, "a length is a whole number, and this is ${name_of(counted)}")
+
+        if types->is_a(made, TypeKind.Array):
+            return types->pointer(types->first_argument(made))
+
+        return types->pointer(made)
+
+    # the 'init's of a class, and none of its bases'
+    def constructors_of : Array<Candidacy>
+        @type : i32
+
+        let entry = module->types.get(module->types.value_of(type))
+
+        if entry.kind != TypeKind.Named:
+            let none : Array<Candidacy>
+
+            return none
+
+        return inits_of(candidacy(entry.module, entry.subject))
+
+    def inits_of : Array<Candidacy>
+        @declaration : Candidacy
+
+        let holder = compilation->modules[declaration.module]
+        let table = &holder->symbols
+        let found : Array<Candidacy>
+
+        for one in members_in(declaration, "init"):
+            # one of a clone the sweep has not reached has no signature yet
+            if collector != null and table->candidates[one.candidate].type == INVALID_TYPE:
+                collector->type_signature_now(one.module, one.candidate)
+
+            if table->candidates[one.candidate].kind == SymbolKind.Function:
+                found.add(one)
+
+        return found
+
+    # What a list of arguments is before a candidate wins: what waits for its
+    # parameter carries no type (record 0018). A 'null' waits at a call and is
+    # typed at a construction
+    def arguments_of : Array<Argument>
+        @scope : i32
+        @list : i32
+        @null_waits : bool
+
+        let arguments : Array<Argument>
+
+        for child in query.get_children(list):
+            let kind = query.kind_of(child)
+            let literal = is_a_number(kind) or (null_waits and kind == AstNodeKind.NullLiteral)
+            let type = INVALID_TYPE
+
+            if kind == AstNodeKind.Tuple:
+                type = tuple_argument(scope, child)
+            elif not literal and kind != AstNodeKind.Closure and not waits_as_a_variant(scope, child) and not waits_as_a_function(scope, child):
+                type = typed(scope, child, INVALID_TYPE)
+
+            arguments.add(argument(child, type, literal))
+
+        return arguments
+
+    def construction_arguments : Array<Argument>
+        @scope : i32
+        @list : i32
+
+        return arguments_of(scope, list, false)
+
+    # the 'init' these arguments choose, written on the node that spelled the
+    # type
+    def initialisation : void
+        @scope : i32
+        @node : i32
+        @made : i32
+        @arguments : Array<Argument>&
+
+        if made == INVALID_TYPE:
+            return
+
+        let candidates = constructors_of(made)
+
+        if candidates.is_empty():
+            if arguments.length() > 0:
+                module->report(node, "${name_of(made)} declares no 'init', so it takes no arguments here")
+
+            return
+
+        let chosen = overloads.choose(index, candidates, arguments)
+
+        if chosen.status == OverloadStatus.Ambiguous:
+            module->report(node, "this matches more than one 'init' of ${name_of(made)} equally well")
+            return
+
+        if chosen.status == OverloadStatus.None:
+            module->report(node, "no 'init' of ${name_of(made)} takes these arguments")
+            return
+
+        module->resolutions.set_declaration(node, chosen.module, chosen.candidate)
+
+        let i = 0
+
+        while i < arguments.length() and i < chosen.parameters.length():
+            settle(scope, arguments[i], chosen.parameters[i])
+            given_to(arguments[i].node, chosen.parameters[i])
+            i += 1
+
+    # an argument that waited, typed as the parameter that won. The type it
+    # has from here on
+    def settle : i32
+        @scope : i32
+        @given : Argument
+        @parameter : i32
+
+        let value = module->types.value_of(parameter)
+        let kind = query.kind_of(given.node)
+
+        # a literal given to a 'T&' is a T in a temporary (record 0068)
+        if given.literal:
+            module->resolutions.set_type(given.node, value)
+
+        if kind == AstNodeKind.Closure:
+            typed(scope, given.node, parameter)
+
+        if kind == AstNodeKind.Tuple:
+            return tuple_given(scope, given.node, parameter)
+
+        if waits(given.node):
+            return typed(scope, given.node, value)
+
+        return given.type
+
+    def waits : bool
+        @node : i32
+
+        return module->waiting_variant(node).candidate != 0 or module->waits_as_function(node)
+
+    def null_literal : i32
+        @node : i32
+        @expected : i32
+
+        if module->types.is_a(expected, TypeKind.Pointer):
+            return expected
+
+        if expected == INVALID_TYPE:
+            module->report(node, "there is nothing here to say what 'null' is a pointer to")
+        else:
+            module->report(node, "expected ${name_of(expected)}, found 'null'")
+
+        return INVALID_TYPE
+
+    # '[...]' is an Array<T>, and '{...}' a fixed array whose length is how
+    # many were written (record 0021)
+    def sequence : i32
+        @scope : i32
+        @node : i32
+        @expected : i32
+        @fixed : bool
+
+        let types = &module->types
+        let wanted = INVALID_TYPE
+        let count = 0
+
+        if fixed and types->is_a(expected, TypeKind.Array):
+            wanted = types->first_argument(expected)
+        elif not fixed:
+            wanted = argument_of_instantiation(expected)
+
+        for child in query.get_children(node):
+            let one = typed(scope, child, wanted)
+
+            count += 1
+
+            if one == INVALID_TYPE:
+                return INVALID_TYPE
+
+            # it holds copies, as a tuple does
+            if not types->is_a(wanted, TypeKind.Reference):
+                one = types->value_of(one)
+
+            if wanted == INVALID_TYPE:
+                wanted = one
+            elif one != wanted:
+                module->report(child, "expected ${name_of(wanted)}, found ${name_of(one)}")
+                return INVALID_TYPE
+
+        if wanted == INVALID_TYPE:
+            module->report(node, "nothing here says what this is empty of, so write the type it is being given to")
+            return INVALID_TYPE
+
+        let own = INVALID_TYPE
+
+        if fixed:
+            own = types->array(wanted, count)
+        else:
+            own = builder.build_generic(index, scope, node, "Array", [wanted])
+
+        if own == INVALID_TYPE:
+            module->report(node, "an array literal is an Array<T>, and 'Array' names nothing here")
+            return INVALID_TYPE
+
+        if constructed_from(node, expected, own, wanted):
+            return expected
+
+        return own
+
+    # whether the class wanted has an 'init' of one parameter taking what the
+    # literal already is, which is then written on the literal
+    def constructed_by_one : bool
+        @node : i32
+        @wanted : i32
+        @own : i32
+
+        if wanted == own or not module->types.is_a(wanted, TypeKind.Named):
+            return false
+
+        return constructs(node, wanted, [argument(node, own, false)])
+
+    # or one taking a pointer to its element and how many there are
+    def constructed_from : bool
+        @node : i32
+        @wanted : i32
+        @own : i32
+        @element : i32
+
+        if constructed_by_one(node, wanted, own):
+            return true
+
+        if wanted == own or not module->types.is_a(wanted, TypeKind.Named) or constructors_of(wanted).is_empty():
+            return false
+
+        let from = argument(node, module->types.pointer(element), false)
+        let size = argument(node, module->types.builtin(BUILTIN_I32), false)
+
+        return constructs(node, wanted, [from, size])
+
+    def constructs : bool
+        @node : i32
+        @wanted : i32
+        @arguments : Array<Argument>&
+
+        let candidates = constructors_of(wanted)
+        let chosen = overloads.choose(index, candidates, arguments)
+
+        if chosen.status != OverloadStatus.Found:
+            return false
+
+        module->resolutions.set_declaration(node, chosen.module, chosen.candidate)
+
+        return true
+
+    # 't[0]', a field and not a call, so which one is written in the source
+    def tuple_element : i32
+        @node : i32
+        @tuple : i32
+
+        let elements = module->types.get_arguments(tuple)
+        let position = second_child(node)
+
+        if query.kind_of(position) != AstNodeKind.IntegerLiteral:
+            module->report(position, "a tuple is indexed by a number written in the source, since each element has a type of its own")
+            return INVALID_TYPE
+
+        module->resolutions.set_type(position, module->types.builtin(BUILTIN_I32))
+
+        let text = query.text_of(position)
+        let value : u64 = 0
+
+        if not integer_value(text, value) or value >= (elements.length() as u64):
+            module->report(position, "${name_of(tuple)} has ${elements.length()} elements, so ${text} is past the last")
+            return INVALID_TYPE
+
+        return elements[value as i32]
+
+    def tuple : i32
+        @scope : i32
+        @node : i32
+        @expected : i32
+
+        let types = &module->types
+        let written = query.get_children(node)
+        let wanted : Array<i32>
+        let elements : Array<i32>
+        let at = 0
+
+        if written.length() == 1:
+            module->report(node, "a tuple holds at least two elements; '(a)' without the comma is the value in brackets")
+            return INVALID_TYPE
+
+        # one of the same length hands each of its own down, and one of another
+        # is a different shape, which whoever compares the two says
+        if types->is_a(expected, TypeKind.Tuple) and types->get(expected).argument_count == written.length():
+            wanted = types->get_arguments(expected)
+
+        for child in written:
+            let asked = INVALID_TYPE
+
+            if at < wanted.length():
+                asked = wanted[at]
+
+            let one = typed(scope, child, types->value_of(asked))
+
+            if one == INVALID_TYPE:
+                return INVALID_TYPE
+
+            # a literal holds copies, and a reference only where one is written
+            if not types->is_a(asked, TypeKind.Reference):
+                one = types->value_of(one)
+
+            if asked != INVALID_TYPE and one != asked and coercion.fits(index, one, asked):
+                given_to(child, asked)
+                one = asked
+
+            elements.add(one)
+            at += 1
+
+        if elements.is_empty():
+            return INVALID_TYPE
+
+        return types->tuple(elements)
+
+    # A tuple literal at a call takes its shape from the parameter, so what is
+    # typed now is each element with a type of its own. The type it has with
+    # nothing asked, or INVALID_TYPE when an element has none alone
+    def tuple_argument : i32
+        @scope : i32
+        @node : i32
+
+        let types = &module->types
+        let elements : Array<i32>
+        let known = true
+
+        for child in query.get_children(node):
+            let kind = query.kind_of(child)
+            let one = INVALID_TYPE
+
+            if kind == AstNodeKind.Tuple:
+                one = tuple_argument(scope, child)
+            elif kind == AstNodeKind.IntegerLiteral:
+                one = types->builtin(BUILTIN_I32)
+            elif kind == AstNodeKind.FloatLiteral:
+                one = types->builtin(BUILTIN_F64)
+            elif not waits_for_its_parameter(child) and not waits_as_a_variant(scope, child):
+                one = types->value_of(typed(scope, child, INVALID_TYPE))
+
+            known = known and one != INVALID_TYPE
+            elements.add(one)
+
+        if known and elements.length() > 1:
+            return types->tuple(elements)
+
+        return INVALID_TYPE
+
+    # Record 0068: a 'T&' takes any value, and what is no place is held in a
+    # temporary, which whoever writes the program out makes
+    def given_to : void
+        @node : i32
+        @wanted : i32
+
+        if node != 0 and gives_a_reference(wanted) and query.kind_of(node) != AstNodeKind.Move and not is_place(node):
+            module->hold_in_temporary(node)
+
+    # One of several functions given as a value is the one of the type asked
+    # for (record 0071), and 'found' is left with it alone. False when that was
+    # reported
+    def chosen_by_expected : bool
+        @at : i32
+        @found : Array<Candidacy>&
+        @expected : i32
+
+        if found.length() < 2 or not all_of_kind(found, SymbolKind.Function):
+            return true
+
+        let wanted = module->types.value_of(expected)
+        let fitting : Array<Candidacy>
+        let first = INVALID_TYPE
+        let agree = true
+
+        for one in found:
+            let type = builder.translate(index, one.module, compilation->modules[one.module]->symbols.candidates[one.candidate].type)
+
+            if wanted == INVALID_TYPE or type == wanted:
+                if fitting.is_empty():
+                    first = type
+
+                agree = agree and type == first
+                fitting.add(one)
+
+        # a method and the base's it overrides have one signature
+        if fitting.length() > 0 and agree:
+            let chosen = fitting[0]
+
+            found = [chosen]
+            return true
+
+        let name = query.text_of(at)
+
+        module->report(at, "'${name}' names ${found.length()} functions, so which one has to be said by the type written where it goes: 'let f : (A) -> R = ...'")
+
+        return false
+
+    def waits_as_a_function : bool
+        @scope : i32
+        @node : i32
+
+        let types = &module->types
+        let kind = query.kind_of(node)
+        let found : Array<Candidacy>
+
+        if kind == AstNodeKind.Identifier:
+            found = named_by(scope, node)
+        elif kind == AstNodeKind.Dot or kind == AstNodeKind.Arrow:
+            let left = types->value_of(typed(scope, query.first_child(node), INVALID_TYPE))
+            let name = second_child(node)
+
+            if left == INVALID_TYPE or query.kind_of(name) != AstNodeKind.Identifier:
+                return false
+
+            if types->is_a(left, TypeKind.Pointer):
+                left = types->first_argument(left)
+
+            found = members_named(left, query.text_of(name))
+
+        if found.length() < 2 or not all_of_kind(found, SymbolKind.Function):
+            return false
+
+        module->wait_as_function(node)
+
+        return true
+
+    # 'None' or 'Option.None', when it names one variant of a generic enum
+    # nobody instantiated: only the parameter can say which clone's
+    def waits_as_a_variant : bool
+        @scope : i32
+        @node : i32
+
+        let enumeration = candidacy(0, 0)
+
+        if query.kind_of(node) == AstNodeKind.Identifier:
+            let found = named_by(scope, node)
+
+            if found.length() == 1 and all_variants(found):
+                enumeration = enum_of_variant(found[0])
+        elif query.kind_of(node) == AstNodeKind.Dot and query.kind_of(query.first_child(node)) == AstNodeKind.Identifier:
+            let found = named_by(scope, query.first_child(node))
+
+            if found.length() == 1 and all_of_kind(found, SymbolKind.Enum):
+                enumeration = found[0]
+
+        if enumeration.candidate == 0 or not is_unbound_generic(enumeration):
+            return false
+
+        module->wait_as_variant(node, enumeration)
+
+        return true
+
+    def tuple_given : i32
+        @scope : i32
+        @node : i32
+        @parameter : i32
+
+        let given = typed(scope, node, module->types.value_of(parameter))
+
+        require_fit(node, given, parameter)
+
+        return given
+
+    def require_fit : void
+        @node : i32
+        @given : i32
+        @wanted : i32
+
+        if given != INVALID_TYPE and not coercion.fits(index, given, wanted):
+            module->report(node, "expected ${name_of(wanted)}, found ${name_of(given)}")
+
+    # Record 0018: a literal takes the type asked for, inside its own family --
+    # any whole number, either float, or a char and nothing else
+    def literal : i32
+        @node : i32
+        @expected : i32
+        @fallback : i32
+
+        if expected == INVALID_TYPE:
+            return module->types.builtin(fallback)
+
+        let wanted = module->types.value_of(expected)
+        let entry = module->types.get(wanted)
+        let what = "an integer"
+        let fits = is_a_whole_number(entry.subject)
+
+        if entry.kind != TypeKind.Builtin:
+            module->report(node, "a literal cannot be ${name_of(wanted)}")
+            return INVALID_TYPE
+
+        if fallback == BUILTIN_CHAR:
+            what = "a character"
+            fits = entry.subject == BUILTIN_CHAR
+        elif fallback == BUILTIN_F64:
+            what = "a floating point"
+            fits = not is_a_whole_number(entry.subject) and entry.subject != BUILTIN_CHAR
+
+        if not fits:
+            module->report(node, "expected ${name_of(wanted)}, found ${what} literal")
+            return INVALID_TYPE
+
+        let value : u64 = 0
+
+        if fallback == BUILTIN_I32 and not (integer_value(query.text_of(node), value) and value <= largest_of(entry.subject)):
+            module->report(node, "${query.text_of(node)} does not fit in ${name_of(wanted)}")
+            return INVALID_TYPE
+
+        return wanted
+
+    def identifier : i32
+        @scope : i32
+        @node : i32
+        @expected : i32
+
+        let found = resolver.resolve(index, scope, query.text_of(node))
+
+        # 'None', bare: a variant of the enum expected, or of a generic one
+        # that has to be told what it is
+        if not found.is_empty() and all_variants(found):
+            let unknown : String
+            let nothing : Array<Argument>
+            let generic = generic_enum_of(found)
+            let answer = variants(scope, node, found, nothing, false, expected, unknown)
+
+            found = answer
+
+            if found.is_empty() and not unknown.is_empty():
+                module->report(node, "nothing here says what '${unknown}' is, so the enum has to be written with it: ${generic}<...>.${query.text_of(node)}")
+
+            if found.length() > 1:
+                module->report(node, "'${query.text_of(node)}' is a variant of ${enums_of(found)}, so which has to be written before it")
+
+        # an unknown name is the UseResolver's to report
+        if not chosen_by_expected(node, found, expected) or found.length() != 1:
+            return INVALID_TYPE
+
+        module->resolutions.set_declaration(node, found[0].module, found[0].candidate)
+
+        let type = builder.translate(index, found[0].module, value_of_candidate(found[0]))
+
+        # a NAME of a 'T&&' is a place, and moving from it again is written
+        if module->types.is_a(type, TypeKind.MoveReference):
+            return module->types.reference(module->types.value_of(type))
+
+        return type
+
+    def enums_of : String
+        @found : Array<Candidacy>&
+
+        let named : String
+        let i = 0
+
+        while i < found.length():
+            if i > 0 and i + 1 == found.length():
+                named.append(" and ")
+            elif i > 0:
+                named.append(", ")
+
+            named.append(name_of(module->types.named(found[i].module, enum_of_variant(found[i]).candidate)))
+            i += 1
+
+        return named
+
+    # The type a candidate has as a value, its own but for one: a variant whose
+    # payload has a default is, by its name alone, a value of the enum
+    def value_of_candidate : i32
+        @who : Candidacy
+
+        let holder = compilation->modules[who.module]
+        let found = holder->symbols.candidates[who.candidate]
+        let theirs : AstQuery
+
+        if found.kind != SymbolKind.Variant or not holder->types.is_a(found.type, TypeKind.Function):
+            return found.type
+
+        theirs.set_module(holder)
+
+        if theirs.get_binding_expression(found.ast_node) == 0:
+            return found.type
+
+        return holder->types.get_arguments(found.type).pop()
+
+    # 'a in b' is 'b.contains(a)' (record 0057). A generic 'contains' takes the
+    # value's own type, written here since 'in' has nowhere to write it
+    def membership : i32
+        @scope : i32
+        @node : i32
+
+        let types = &module->types
+        let value_node = query.first_child(node)
+        let container = types->value_of(typed(scope, second_child(node), INVALID_TYPE))
+
+        if container == INVALID_TYPE:
+            return INVALID_TYPE
+
+        if not types->is_a(container, TypeKind.Named):
+            module->report(node, "'in' asks a container what it holds, and ${name_of(container)} is not one")
+            return INVALID_TYPE
+
+        let candidates = members_named(container, "contains")
+
+        if candidates.is_empty():
+            module->report(node, "${name_of(container)} has no 'contains', which is what 'in' asks a container")
+            return INVALID_TYPE
+
+        let value = types->value_of(typed(scope, value_node, argument_of_instantiation(container)))
+        let ranked : Array<Candidacy>
+
+        if value == INVALID_TYPE:
+            return INVALID_TYPE
+
+        for one in candidates:
+            if not is_generic(one):
+                ranked.add(one)
+            else:
+                let made = builder.instantiate_written(index, node, one.module, one.candidate, [value])
+
+                if made != 0:
+                    ranked.add(candidacy(one.module, made))
+
+        let chosen = overloads.choose(index, ranked, [argument(value_node, value, false)])
+
+        if chosen.status == OverloadStatus.Ambiguous:
+            module->report(node, "this matches more than one 'contains' equally well")
+            return INVALID_TYPE
+
+        if chosen.status == OverloadStatus.None:
+            module->report(node, "no 'contains' of ${name_of(container)} takes a ${name_of(value)}")
+            return INVALID_TYPE
+
+        module->resolutions.set_declaration(node, chosen.module, chosen.candidate)
+
+        return types->builtin(BUILTIN_BOOL)
+
+    # What is written on one side is what the other is asked to be, and the
+    # side that would rather be told waits for the other. What travels is the
+    # value and never a reference to it
+    def binary : i32
+        @scope : i32
+        @node : i32
+        @expected : i32
+        @comparison : bool
+
+        let types = &module->types
+        let kind = query.kind_of(node)
+        let first = query.first_child(node)
+        let second = second_child(node)
+        let first_kind = query.kind_of(first)
+        let second_kind = query.kind_of(second)
+        let left = INVALID_TYPE
+        let right = INVALID_TYPE
+        let waits_first = is_a_number(first_kind) or (first_kind == AstNodeKind.StringLiteral and second_kind != AstNodeKind.StringLiteral)
+
+        if waits_first and not is_a_number(second_kind):
+            right = types->value_of(typed(scope, second, types->value_of(expected)))
+
+            let asked = value_shape(right)
+
+            # a number is not asked to be the class or the pointer beside it
+            if is_a_number(first_kind) and (is_a_class(asked) or types->is_a(asked, TypeKind.Pointer)):
+                asked = INVALID_TYPE
+
+            left = typed(scope, first, asked)
+        else:
+            left = types->value_of(typed(scope, first, types->value_of(expected)))
+
+            # a number beside a class on the left is its operator's to type
+            if is_a_class(left) and (is_a_number(second_kind) or second_kind == AstNodeKind.NullLiteral):
+                right = left
+            else:
+                let asked = value_shape(left)
+
+                # what moves a pointer or a character is a number of its own
+                if not comparison and (types->is_a(left, TypeKind.Pointer) or is_char(left)) and is_a_number(second_kind):
+                    asked = INVALID_TYPE
+
+                right = typed(scope, second, asked)
+
+        right = types->value_of(right)
+        left = types->value_of(left)
+
+        if left == INVALID_TYPE or right == INVALID_TYPE:
+            return INVALID_TYPE
+
+        let equality = kind == AstNodeKind.Equal or kind == AstNodeKind.NotEqual
+
+        # an enum is a tag, and only '==' and '!=' are asked of one
+        if is_an_enum(left) and equality:
+            if left != right:
+                return cannot_apply(node, left, right)
+
+            return types->builtin(BUILTIN_BOOL)
+
+        # a class has the operators it wrote and no other
+        if types->is_a(left, TypeKind.Named):
+            let wanted = String(operator_name(kind))
+
+            if not wanted.is_empty() and members_named(left, wanted).is_empty():
+                module->report(node, "${name_of(left)} has no '${wanted}'")
+                return INVALID_TYPE
+
+            return overloaded(scope, node, left, second)
+
+        if types->is_a(left, TypeKind.Tuple):
+            return compared_tuples(node, left, right, equality)
+
+        let sum = kind == AstNodeKind.Plus or kind == AstNodeKind.Minus
+
+        # a pointer and a character move by a whole number, and two of one
+        # type are subtracted into the distance between them (0076, 0079)
+        if not comparison and (types->is_a(left, TypeKind.Pointer) or is_char(left)):
+            if sum and is_whole(right):
+                return left
+
+            if kind == AstNodeKind.Minus and right == left:
+                if is_char(left):
+                    return types->builtin(BUILTIN_I32)
+
+                return types->builtin(BUILTIN_I64)
+
+            if not is_char(left):
+                module->report(node, "a pointer moves by a whole number with '+' and '-', and two of one type are subtracted -- this is ${name_of(left)} and ${name_of(right)}")
+                return INVALID_TYPE
+
+        if left != right:
+            return cannot_apply(node, left, right)
+
+        if comparison:
+            return types->builtin(BUILTIN_BOOL)
+
+        if left == types->builtin(BUILTIN_SYMBOL):
+            module->report(node, "a symbol is a name and has no arithmetic")
+            return INVALID_TYPE
+
+        refuse_a_constant(kind, second, left)
+
+        return left
+
+    def cannot_apply : i32
+        @node : i32
+        @left : i32
+        @right : i32
+
+        module->report(node, "cannot apply this to ${name_of(left)} and ${name_of(right)}")
+
+        return INVALID_TYPE
+
+    # a tuple has '==' and '!=', element by element (record 0067)
+    def compared_tuples : i32
+        @node : i32
+        @left : i32
+        @right : i32
+        @equality : bool
+
+        if not equality:
+            module->report(node, "${name_of(left)} is a tuple, and a tuple has only '==' and '!='")
+            return INVALID_TYPE
+
+        let shape = value_shape(left)
+
+        if shape != value_shape(right):
+            return cannot_apply(node, left, right)
+
+        let why = why_not_compared(left)
+
+        if not why.is_empty():
+            module->report(node, why)
+            return INVALID_TYPE
+
+        return module->types.builtin(BUILTIN_BOOL)
+
+    # Record 0083: a division by a written zero and a shift by a written count
+    # past the width. What is not written is decided when it runs
+    def refuse_a_constant : void
+        @kind : AstNodeKind
+        @right : i32
+        @type : i32
+
+        let value : u64 = 0
+
+        if query.kind_of(right) != AstNodeKind.IntegerLiteral or not is_whole(type) or not integer_value(query.text_of(right), value):
+            return
+
+        switch kind:
+            case Division:
+            case IntegerDivision:
+            case Modulo:
+            case DivisionAssignment:
+            case IntegerDivisionAssignment:
+            case ModuloAssignment:
+                if value == 0:
+                    module->report(right, "this divides by zero")
+
+            case BitwiseLeftShift:
+            case BitwiseRightShift:
+            case BitwiseUnsignedRightShift:
+            case BitwiseLeftShiftAssignment:
+            case BitwiseRightShiftAssignment:
+            case BitwiseUnsignedRightShiftAssignment:
+                let bits = bits_of(module->types.get(type).subject)
+
+                if value >= (bits as u64):
+                    module->report(right, "a shift by ${query.text_of(right)} is past the ${bits} bits of ${name_of(type)}")
+
+            default:
+                pass
+
+    def has_member : bool
+        @type : i32
+        @name : String
+
+        return module->types.is_a(type, TypeKind.Named) and not members_named(type, name).is_empty()
+
+    # a tuple with every reference in it, at any depth, read as what it names
+    def value_shape : i32
+        @type : i32
+
+        let value = module->types.value_of(type)
+
+        if not module->types.is_a(value, TypeKind.Tuple):
+            return value
+
+        let elements : Array<i32>
+
+        for one in module->types.get_arguments(value):
+            elements.add(value_shape(one))
+
+        return module->types.tuple(elements)
+
+    # what a tuple's '==' says of the first element that does not compare, and
+    # nothing when all do
+    def why_not_compared : String
+        @type : i32
+
+        let value = module->types.value_of(type)
+
+        switch module->types.get(value).kind:
+            case Builtin:
+            case Pointer:
+                return String()
+
+            case Tuple:
+                for one in module->types.get_arguments(value):
+                    let why = why_not_compared(one)
+
+                    if not why.is_empty():
+                        return why
+
+                return String()
+
+            case Named:
+                if is_an_enum(value) or not members_named(value, "operator==").is_empty():
+                    return String()
+
+                return "${name_of(value)} has no '==', so a tuple holding one cannot be compared"
+
+            default:
+                return "${name_of(value)} cannot be compared, so a tuple holding one cannot be"
+
+    def bitwise : i32
+        @scope : i32
+        @node : i32
+        @expected : i32
+
+        let result = binary(scope, node, expected, false)
+
+        if result != INVALID_TYPE and not is_whole(result):
+            module->report(node, "bits are for a whole number, and this is ${name_of(result)}")
+            return INVALID_TYPE
+
+        return result
+
+    def is_whole : bool
+        @type : i32
+
+        let entry = module->types.get(type)
+
+        return entry.kind == TypeKind.Builtin and is_a_whole_number(entry.subject)
+
+    # both sides are asked even when the first was wrong, so a line with two
+    # mistakes is not read twice
+    def logical : i32
+        @scope : i32
+        @node : i32
+        @unary : bool
+
+        let ok = boolean_operand(scope, query.first_child(node), node)
+
+        if not unary and not boolean_operand(scope, second_child(node), node):
+            ok = false
+
+        if not ok:
+            return INVALID_TYPE
+
+        return module->types.builtin(BUILTIN_BOOL)
+
+    def boolean_operand : bool
+        @scope : i32
+        @node : i32
+        @at : i32
+
+        let wanted = module->types.builtin(BUILTIN_BOOL)
+        let given = typed(scope, node, wanted)
+
+        if module->types.value_of(given) == wanted:
+            return true
+
+        if given != INVALID_TYPE:
+            module->report(node, "'${query.text_of(at)}' needs bool, and this is ${name_of(given)}")
+
+        return false
+
+    # the identifier being called, under '<...>', '.', '->' and '::'
+    def name_of_callee : i32
+        @node : i32
+
+        if query.kind_of(node) == AstNodeKind.GenericName:
+            node = query.first_child(node)
+
+        if query.kind_of(node) == AstNodeKind.Dot or query.kind_of(node) == AstNodeKind.Arrow:
+            let right = second_child(node)
+
+            if query.kind_of(right) == AstNodeKind.GenericName:
+                return query.first_child(right)
+
+            return right
+
+        if query.kind_of(node) == AstNodeKind.Scope:
+            return last_name(node)
+
+        return node
+
+    # the name of '::name' and of 'alias::name'
+    def last_name : i32
+        @node : i32
+
+        let second = second_child(node)
+
+        if second == 0:
+            return query.first_child(node)
+
+        return second
+
+    # every declaration a call may mean, instantiated with what was written
+    # between '<' and '>' (records 0054 and 0055)
+    def callee_of : Array<Candidacy>
+        @scope : i32
+        @node : i32
+
+        let types = &module->types
+        let nothing : Array<Candidacy>
+        let written = 0
+
+        if query.kind_of(node) == AstNodeKind.GenericName:
+            written = second_child(node)
+            node = query.first_child(node)
+
+        let kind = query.kind_of(node)
+
+        if kind == AstNodeKind.Identifier or kind == AstNodeKind.Scope:
+            return instantiated(scope, name_of_callee(node), written, named_by(scope, node))
+
+        if kind != AstNodeKind.Dot and kind != AstNodeKind.Arrow:
+            return nothing
+
+        let left = types->value_of(typed(scope, query.first_child(node), INVALID_TYPE))
+        let name = second_child(node)
+
+        if query.kind_of(name) == AstNodeKind.GenericName:
+            written = second_child(name)
+            name = query.first_child(name)
+
+        if left == INVALID_TYPE or name == 0:
+            return nothing
+
+        if types->is_a(left, TypeKind.Pointer):
+            left = types->first_argument(left)
+        elif kind == AstNodeKind.Arrow:
+            module->report(name, "'->' needs a pointer, and this is ${name_of(left)}")
+            return nothing
+
+        let found = members_named(left, query.text_of(name))
+
+        # the UseResolver skips what is right of a dot, so it is said here
+        if found.is_empty():
+            module->report(name, "${name_of(left)} has no member named '${query.text_of(name)}'")
+            return found
+
+        return instantiated(scope, name, written, found)
+
+    # what a name reaches, with nothing made from it
+    def named_by : Array<Candidacy>
+        @scope : i32
+        @node : i32
+
+        if query.kind_of(node) == AstNodeKind.GenericName:
+            node = query.first_child(node)
+
+        if query.kind_of(node) == AstNodeKind.Identifier:
+            return resolver.resolve(index, scope, query.text_of(node))
+
+        let nothing : Array<Candidacy>
+
+        if query.kind_of(node) != AstNodeKind.Scope:
+            return nothing
+
+        if second_child(node) == 0:
+            return resolver.resolve_at_module(index, query.text_of(query.first_child(node)))
+
+        return resolver.resolve_qualified(index, query.text_of(query.first_child(node)), query.text_of(second_child(node)))
+
+    def call : i32
+        @scope : i32
+        @node : i32
+        @expected : i32
+
+        let callee = query.first_child(node)
+        let list = second_child(node)
+        let built = false
+
+        if query.kind_of(callee) == AstNodeKind.Super:
+            return super_call(scope, node, callee, list)
+
+        # before anything is ranked: a type answers to no signature (record 0045)
+        let made = construction(scope, node, callee, list, built)
+
+        if built:
+            return made
+
+        # what is not a name can only be called by being a value (record 0058)
+        if callee != 0 and not is_a_name(query.kind_of(callee)):
+            let function = typed(scope, callee, INVALID_TYPE)
+
+            if function == INVALID_TYPE:
+                return INVALID_TYPE
+
+            if not module->types.is_a(function, TypeKind.Function):
+                module->report(node, "${name_of(function)} cannot be called")
+                return INVALID_TYPE
+
+            return value_call(scope, node, callee, list, function)
+
+        let candidates = callee_of(scope, callee)
+        let at = name_of_callee(callee)
+
+        if candidates.is_empty():
+            return INVALID_TYPE
+
+        # and so is a variable, a parameter or a field
+        if candidates.length() == 1 and holds_a_value(candidates[0]):
+            let function = typed(scope, callee, INVALID_TYPE)
+
+            if function == INVALID_TYPE:
+                return INVALID_TYPE
+
+            if not module->types.is_a(function, TypeKind.Function):
+                module->report(at, "'${query.text_of(at)}' is ${name_of(function)}, which cannot be called")
+                return INVALID_TYPE
+
+            return value_call(scope, node, callee, list, function)
+
+        let arguments = arguments_of(scope, list, true)
+        let unknown : String
+        let hint = "${query.text_of(at)}<...>(...)"
+
+        # a closure typed while solving makes calls of its own, each of which
+        # fills this for itself
+        let around = conflict
+
+        conflict = String()
+
+        # nothing was written between '<' and '>', so a generic candidate is
+        # solved from the arguments (record 0059)
+        if query.kind_of(callee) != AstNodeKind.GenericName:
+            if all_variants(candidates):
+                hint = "${generic_enum_of(candidates)}<...>.${query.text_of(at)}(...)"
+
+            let answer = variants(scope, at, candidates, arguments, true, expected, unknown)
+
+            candidates = answer
+
+            if not names_its_arguments(callee):
+                answer = inferred(scope, at, candidates, arguments, unknown)
+                candidates = answer
+
+        let disagreement = conflict
+
+        conflict = around
+
+        let chosen = overloads.choose(index, candidates, arguments)
+
+        if chosen.status == OverloadStatus.Found:
+            module->resolutions.set_declaration(at, chosen.module, chosen.candidate)
+
+            let i = 0
+
+            while i < arguments.length() and i < chosen.parameters.length():
+                give(scope, arguments[i], chosen.parameters[i])
+                i += 1
+
+            return chosen.result
+
+        # an argument that is a type parameter waits for the clone (record 0002)
+        for one in arguments:
+            if module->types.is_a(one.type, TypeKind.Generic):
+                return INVALID_TYPE
+
+        if chosen.status == OverloadStatus.Ambiguous:
+            module->report(at, "this call matches more than one '${query.text_of(at)}' equally well")
+        elif not unknown.is_empty():
+            module->report(at, "nothing here says what '${unknown}' is, so it has to be written: ${hint}")
+        elif not disagreement.is_empty():
+            module->report(at, disagreement)
+        else:
+            module->report(at, "no '${query.text_of(at)}' takes these arguments")
+
+        return INVALID_TYPE
+
+    # one argument given to the parameter that won, which has to be able to
+    # take a copy of it when it takes one by value (record 0031)
+    def give : void
+        @scope : i32
+        @given : Argument
+        @parameter : i32
+
+        # ranked as a 'char*' and built into the class now (record 0037)
+        if query.kind_of(given.node) == AstNodeKind.StringLiteral:
+            typed(scope, given.node, module->types.value_of(parameter))
+
+        let type = settle(scope, given, parameter)
+
+        given_to(given.node, parameter)
+        require_copy(given.node, type, parameter)
+
+    def require_copy : void
+        @node : i32
+        @given : i32
+        @parameter : i32
+
+        if not coercion.may_be_copied(index, parameter) and not coercion.is_moved(index, given, parameter) and not is_temporary(node):
+            module->report(node, "${name_of(parameter)} cannot be copied, and this parameter takes one by value")
+
+    def is_a_name : bool
+        @kind : AstNodeKind
+
+        switch kind:
+            case Identifier:
+            case Scope:
+            case Dot:
+            case Arrow:
+            case GenericName:
+                return true
+
+            default:
+                return false
+
+    def holds_a_value : bool
+        @who : Candidacy
+
+        switch kind_of_candidate(who):
+            case Variable:
+            case Param:
+            case Field:
+                return true
+
+            default:
+                return false
+
+    # 'b.wrap<i32>(3)', where the list hangs under the name after the dot
+    def names_its_arguments : bool
+        @callee : i32
+
+        let kind = query.kind_of(callee)
+
+        return (kind == AstNodeKind.Dot or kind == AstNodeKind.Arrow) and query.kind_of(second_child(callee)) == AstNodeKind.GenericName
+
+    # Record 0059: each generic candidate, replaced by the clone these
+    # arguments say. One that cannot be solved is no candidate at all, and the
+    # parameter nothing said is left in 'unknown'
+    def inferred : Array<Candidacy>
+        @scope : i32
+        @at : i32
+        @found : Array<Candidacy>&
+        @arguments : Array<Argument>&
+        @unknown : String&
+
+        let answer : Array<Candidacy>
+
+        # inside a generic nobody instantiated, the clone asks again
+        if any_mentions_a_parameter(arguments):
+            return found
+
+        for one in found:
+            let owner = compilation->modules[one.module]
+            let entry = owner->symbols.candidates[one.candidate]
+
+            if entry.kind != SymbolKind.Function or not is_generic(one) or not owner->types.is_a(entry.type, TypeKind.Function):
+                answer.add(one)
+                continue
+
+            let signature = parameters_here(one)
+
+            if not answers_to(one, arguments.length(), signature.length()):
+                answer.add(one)
+                continue
+
+            let bound : Bound
+            let built : Array<i32>
+
+            if solve(scope, signature, arguments, bound) and parameters_of(one, bound, built, unknown):
+                let made = builder.instantiate_written(index, at, one.module, one.candidate, built)
+
+                if made != 0:
+                    answer.add(candidacy(one.module, made))
+
+        return answer
+
+    # a signature's parameters, in this module's table
+    def parameters_here : Array<i32>
+        @who : Candidacy
+
+        let signature = builder.translate_all(index, who.module, overloads.signature_of(who))
+
+        signature.pop()
+
+        return signature
+
+    def answers_to : bool
+        @who : Candidacy
+        @given : i32
+        @taken : i32
+
+        return given <= taken and given >= overloads.required_of(who)
+
+    def any_mentions_a_parameter : bool
+        @arguments : Array<Argument>&
+
+        for one in arguments:
+            if mentions_a_parameter(one.type):
+                return true
+
+        return false
+
+    # the three things that say what a parameter is, in the order they are
+    # trusted: what has a type, then a number, then what a closure gives back
+    def solve : bool
+        @scope : i32
+        @signature : Array<i32>&
+        @arguments : Array<Argument>&
+        @bound : Bound&
+
+        let types = &module->types
+        let i = 0
+
+        while i < arguments.length():
+            if not arguments[i].literal and query.kind_of(arguments[i].node) != AstNodeKind.Closure:
+                if not unify(signature[i], arguments[i].type, bound):
+                    return false
+
+            i += 1
+
+        i = 0
+
+        while i < arguments.length():
+            let entry = types->get(types->value_of(signature[i]))
+
+            if arguments[i].literal and entry.kind == TypeKind.Generic and bound.type_of(entry.module, entry.subject) == INVALID_TYPE:
+                if query.kind_of(arguments[i].node) == AstNodeKind.IntegerLiteral:
+                    bound.bind(entry.module, entry.subject, types->builtin(BUILTIN_I32))
+                elif query.kind_of(arguments[i].node) == AstNodeKind.FloatLiteral:
+                    bound.bind(entry.module, entry.subject, types->builtin(BUILTIN_F64))
+
+            i += 1
+
+        i = 0
+
+        while i < arguments.length():
+            if query.kind_of(arguments[i].node) == AstNodeKind.Closure and not solve_closure(scope, signature[i], arguments[i].node, bound):
+                return false
+
+            i += 1
+
+        return true
+
+    # it is told what it takes, which is all known by now
+    def solve_closure : bool
+        @scope : i32
+        @parameter : i32
+        @node : i32
+        @bound : Bound&
+
+        let types = &module->types
+
+        if not types->is_a(parameter, TypeKind.Function):
+            return false
+
+        let wanted = types->get_arguments(parameter)
+        let result = substitute(wanted.pop(), bound)
+        let told : Array<i32>
+        let known = true
+
+        for one in wanted:
+            let type = substitute(one, bound)
+
+            known = known and not mentions_a_parameter(type)
+            told.add(type)
+
+        if not known:
+            return false
+
+        if mentions_a_parameter(result):
+            result = INVALID_TYPE
+
+        told.add(result)
+
+        let made = typed(scope, node, types->function(told))
+
+        return made != INVALID_TYPE and unify(parameter, made, bound)
+
+    # what each parameter of a declaration was bound to, in the order they are
+    # written; false, and the first that was not in 'unknown'
+    def parameters_of : bool
+        @who : Candidacy
+        @bound : Bound&
+        @built : Array<i32>&
+        @unknown : String&
+
+        let holder = compilation->modules[who.module]
+        let theirs : AstQuery
+
+        theirs.set_module(holder)
+
+        for generic in theirs.get_generic_parameters(holder->symbols.candidates[who.candidate].ast_node):
+            let type = bound.type_of(who.module, holder->symbols.candidate_of(generic))
+
+            if type == INVALID_TYPE:
+                if unknown.is_empty():
+                    unknown = theirs.text_of(generic)
+
+                return false
+
+            built.add(type)
+
+        return true
+
+    # Lays a parameter over an argument, as strict as it has to be to bind
+    # something: whether it fits is asked of the clone, right after
+    def unify : bool
+        @parameter : i32
+        @argument : i32
+        @bound : Bound&
+
+        if parameter == INVALID_TYPE or argument == INVALID_TYPE:
+            return true
+
+        let types = &module->types
+        let wanted = types->get(parameter)
+        let entry = types->get(argument)
+
+        switch wanted.kind:
+            case Generic:
+                let earlier = bound.type_of(wanted.module, wanted.subject)
+
+                if earlier == INVALID_TYPE:
+                    bound.bind(wanted.module, wanted.subject, argument)
+                    return true
+
+                if earlier != argument and conflict.is_empty():
+                    conflict = "'${namer.declaration_name(wanted.module, wanted.subject)}' cannot be both ${name_of(earlier)} and ${name_of(argument)}"
+
+                return earlier == argument
+
+            # over the value, since a reference is given one
+            case Reference:
+            case MoveReference:
+                return unify(types->first_argument(parameter), types->value_of(argument), bound)
+
+            case Pointer:
+                return entry.kind == TypeKind.Pointer and unify(types->first_argument(parameter), types->first_argument(argument), bound)
+
+            case Array:
+                return entry.kind == TypeKind.Array and entry.subject == wanted.subject and unify(types->first_argument(parameter), types->first_argument(argument), bound)
+
+            case Function:
+                return entry.kind == TypeKind.Function and unify_all(types->get_arguments(parameter), types->get_arguments(argument), index, bound)
+
+            case Tuple:
+                let value = types->value_of(argument)
+
+                return types->is_a(value, TypeKind.Tuple) and unify_all(types->get_arguments(parameter), types->get_arguments(value), index, bound)
+
+            # 'Array<U>' inside the generic is the declaration with arguments,
+            # and an 'Array<i32>' a clone, whose record holds them
+            case Named:
+                if wanted.argument_count == 0:
+                    return true
+
+                if entry.kind != TypeKind.Named or entry.module != wanted.module:
+                    return false
+
+                let holder = compilation->modules[entry.module]
+                let made = holder->instantiation_of(entry.subject)
+
+                if made < 0 or holder->instantiations[made].origin != wanted.subject:
+                    return false
+
+                return unify_all(types->get_arguments(parameter), holder->instantiations[made].arguments, entry.module, bound)
+
+            default:
+                return true
+
+    # 'given' is in the table of the module 'from'
+    def unify_all : bool
+        @wanted : Array<i32>&
+        @given : Array<i32>&
+        @from : i32
+        @bound : Bound&
+
+        if wanted.length() != given.length():
+            return false
+
+        let i = 0
+
+        while i < wanted.length():
+            if not unify(wanted[i], builder.translate(index, from, given[i]), bound):
+                return false
+
+            i += 1
+
+        return true
+
+    # A generic class with its arguments is left as the declaration it is, so a
+    # closure taking one is not solved for
+    def substitute : i32
+        @type : i32
+        @bound : Bound&
+
+        let types = &module->types
+        let entry = types->get(type)
+
+        switch entry.kind:
+            case Generic:
+                let found = bound.type_of(entry.module, entry.subject)
+
+                if found == INVALID_TYPE:
+                    return type
+
+                return found
+
+            case Pointer:
+            case Reference:
+            case MoveReference:
+            case Array:
+            case Tuple:
+            case Function:
+                let inside : Array<i32>
+
+                for one in types->get_arguments(type):
+                    inside.add(substitute(one, bound))
+
+                return types->intern(entry.kind, entry.subject, 0, inside)
+
+            default:
+                return type
+
+    def mentions_a_parameter : bool
+        @type : i32
+
+        if module->types.is_a(type, TypeKind.Generic):
+            return true
+
+        for one in module->types.get_arguments(type):
+            if mentions_a_parameter(one):
+                return true
+
+        return false
+
+    def waits_for_its_parameter : bool
+        @node : i32
+
+        let kind = query.kind_of(node)
+
+        return is_a_number(kind) or kind == AstNodeKind.NullLiteral or kind == AstNodeKind.Closure
+
+    # a call of a value, which has one type and so nothing to choose
+    def value_call : i32
+        @scope : i32
+        @node : i32
+        @callee : i32
+        @list : i32
+        @function : i32
+
+        let types = &module->types
+        let parameters = types->get_arguments(function)
+        let result = parameters.pop()
+        let written = query.get_children(list)
+        let i = 0
+
+        if written.length() != parameters.length():
+            let at = node
+
+            if query.kind_of(callee) == AstNodeKind.Identifier:
+                at = callee
+
+            module->report(at, "this takes ${counted(parameters.length(), "argument")}, and ${written.length()} ${was(written.length())} written")
+            return INVALID_TYPE
+
+        while i < written.length():
+            let one = written[i]
+            let wanted = parameters[i]
+            let value = types->value_of(wanted)
+
+            if waits_for_its_parameter(one):
+                typed(scope, one, wanted)
+            elif waits_as_a_variant(scope, one) or waits_as_a_function(scope, one):
+                typed(scope, one, value)
+            elif query.kind_of(one) == AstNodeKind.Tuple:
+                tuple_given(scope, one, wanted)
+            elif query.kind_of(one) == AstNodeKind.StringLiteral:
+                require_fit(one, typed(scope, one, value), wanted)
+            else:
+                require_fit(one, typed(scope, one, INVALID_TYPE), wanted)
+
+            given_to(one, wanted)
+            require_copy(one, module->resolutions.get(one).type, wanted)
+            i += 1
+
+        return result
+
+    # Record 0058: what a closure wrote is its own, and what it left out comes
+    # from the function expected where it stands. Typed once, since typing it
+    # types its parameters and its locals
+    def closure : i32
+        @scope : i32
+        @node : i32
+        @expected : i32
+
+        let types = &module->types
+        let table = &module->symbols
+
+        if collector != null and not collector->claim_closure(index, node):
+            return module->resolutions.get(node).type
+
+        let offered = types->is_a(expected, TypeKind.Function)
+        let given = types->get_arguments(expected)
+        let given_result = INVALID_TYPE
+        let written = query.get_closure_parameters(node)
+        let signature : Array<i32>
+        let whole = true
+        let i = 0
+
+        if offered:
+            given_result = given.pop()
+
+            if written.length() != given.length():
+                module->report(node, "this closure takes ${counted(written.length(), "parameter")}, and ${name_of(expected)} takes ${given.length()}")
+                return INVALID_TYPE
+
+        while i < written.length():
+            # the identifier, which is what has a token to point at
+            let name = query.first_child(query.first_child(written[i]))
+            let own = query.get_written_type(written[i])
+            let type = INVALID_TYPE
+
+            if own != 0:
+                type = builder.build(index, scope, own)
+
+                if type == INVALID_TYPE:
+                    whole = false
+                elif offered and given[i] != INVALID_TYPE and type != given[i]:
+                    module->report(name, "'${query.text_of(name)}' is written ${name_of(type)}, and ${name_of(given[i])} is expected here")
+                    whole = false
+            elif offered:
+                type = given[i]
+            else:
+                module->report(name, "nothing says what '${query.text_of(name)}' is: write its type, or give this closure where a function is expected")
+                whole = false
+
+            let candidate = table->candidate_of(written[i])
+
+            if candidate != 0:
+                table->candidates[candidate].type = type
+
+            signature.add(type)
+            i += 1
+
+        let nothing = types->builtin(BUILTIN_VOID)
+        let result = INVALID_TYPE
+        let decided = false
+        let own_result = query.get_closure_return_type(node)
+
+        if own_result != 0:
+            result = builder.build(index, scope, own_result)
+            decided = true
+
+            if result != INVALID_TYPE and given_result != INVALID_TYPE and result != given_result:
+                module->report(node, "this closure gives back ${name_of(result)}, and ${name_of(given_result)} is expected here")
+                whole = false
+        elif given_result != INVALID_TYPE:
+            result = given_result
+            decided = true
+
+        # the body's locals, which read the parameters
+        if collector != null:
+            collector->type_locals_of_closure(index, node)
+
+        # a body of one expression gives it back, and is typed only here
+        let back = query.get_given_back(node)
+
+        if back != 0:
+            let inside = table->scope_owned_by(query.get_block(node))
+            let wanted = INVALID_TYPE
+
+            if inside == 0:
+                inside = scope
+
+            if decided and result != nothing:
+                wanted = result
+
+            let value = typed(inside, back, wanted)
+
+            if not decided:
+                result = value
+                decided = true
+            elif wanted != INVALID_TYPE:
+                require_fit(back, value, result)
+
+        if not decided:
+            result = nothing
+
+        if not whole or result == INVALID_TYPE:
+            return INVALID_TYPE
+
+        signature.add(result)
+
+        return types->function(signature)
+
+    # Record 0045: a call whose callee names a type, which gives back one of
+    # it. 'built' says whether this was one
+    def construction : i32
+        @scope : i32
+        @node : i32
+        @callee : i32
+        @list : i32
+        @built : bool&
+
+        let kind = query.kind_of(callee)
+
+        if kind == AstNodeKind.BuiltinType:
+            built = true
+            return converted(scope, callee, list)
+
+        if kind != AstNodeKind.Identifier and kind != AstNodeKind.Scope and kind != AstNodeKind.GenericName:
+            return INVALID_TYPE
+
+        let chosen = builder.type_symbol(named_by(scope, callee))
+
+        if chosen.candidate == 0:
+            return INVALID_TYPE
+
+        built = true
+
+        if kind != AstNodeKind.GenericName and is_a_generic_class(chosen):
+            return solved_class(scope, node, name_of_callee(callee), chosen, list)
+
+        # the name and its arguments, as a written type holds them
+        let name = callee
+        let arguments = 0
+
+        if kind == AstNodeKind.GenericName:
+            name = query.first_child(callee)
+            arguments = second_child(callee)
+
+        let made = builder.build_written_name(index, scope, name, arguments)
+
+        # 'T(x)' in a generic nobody instantiated waits for the clone
+        if made == INVALID_TYPE or module->types.is_a(made, TypeKind.Generic):
+            return made
+
+        if kind_of_candidate(chosen) == SymbolKind.Enum:
+            module->report(name, "${name_of(made)} is built from one of its variants, so this needs the variant's name after a '.'")
+            return INVALID_TYPE
+
+        initialisation(scope, node, made, construction_arguments(scope, list))
+
+        return made
+
+    # 'i32(x)', the second spelling of 'x as i32'
+    def converted : i32
+        @scope : i32
+        @callee : i32
+        @list : i32
+
+        let made = builder.build(index, scope, callee)
+        let written = query.get_children(list)
+        let from = INVALID_TYPE
+
+        for child in written:
+            from = typed(scope, child, INVALID_TYPE)
+
+        if written.length() != 1:
+            module->report(callee, "'${name_of(made)}' converts one value, and ${written.length()} were written")
+            return INVALID_TYPE
+
+        if from != INVALID_TYPE and made != INVALID_TYPE and not may_cast(from, made):
+            module->report(written[0], "there is no cast from ${name_of(from)} to ${name_of(made)}")
+            return INVALID_TYPE
+
+        return made
+
+    def is_generic : bool
+        @who : Candidacy
+
+        let holder = compilation->modules[who.module]
+        let theirs : AstQuery
+
+        theirs.set_module(holder)
+
+        return not theirs.get_generic_parameters(holder->symbols.candidates[who.candidate].ast_node).is_empty()
+
+    # an enum is built from a variant, and keeps the path that says so
+    def is_a_generic_class : bool
+        @who : Candidacy
+
+        return who.candidate != 0 and kind_of_candidate(who) != SymbolKind.Enum and is_generic(who)
+
+    # Record 0060: 'Pair(1, 2)', with the parameters of the class solved from
+    # its 'init's. Every one that solves is heard, and they have to agree
+    def solved_class : i32
+        @scope : i32
+        @node : i32
+        @at : i32
+        @who : Candidacy
+        @list : i32
+
+        let holder = compilation->modules[who.module]
+        let arguments = construction_arguments(scope, list)
+
+        for one in arguments:
+            # one that did not type has said why already
+            if one.type == INVALID_TYPE and not one.literal and query.kind_of(one.node) != AstNodeKind.Closure:
+                return INVALID_TYPE
+
+            if mentions_a_parameter(one.type):
+                return INVALID_TYPE
+
+        let solutions : Array<Array<i32>>
+        let unknown : String
+        let around = conflict
+
+        conflict = String()
+
+        let inits = inits_of(who)
+
+        for one in inits:
+            if not holder->types.is_a(holder->symbols.candidates[one.candidate].type, TypeKind.Function):
+                continue
+
+            let signature = parameters_here(one)
+            let bound : Bound
+            let built : Array<i32>
+
+            if not answers_to(one, arguments.length(), signature.length()):
+                continue
+
+            if not solve(scope, signature, arguments, bound) or not parameters_of(who, bound, built, unknown):
+                continue
+
+            let heard = false
+
+            for earlier in solutions:
+                heard = heard or same_list(earlier, built)
+
+            if not heard:
+                solutions.add(built)
+
+        let disagreement = conflict
+
+        conflict = around
+
+        # an aggregate takes nothing that could say, so its first parameter is
+        # the one to write
+        if inits.is_empty():
+            let nothing : Bound
+            let none : Array<i32>
+
+            parameters_of(who, nothing, none, unknown)
+
+        let name = query.text_of(at)
+
+        if solutions.is_empty():
+            if not disagreement.is_empty():
+                module->report(at, disagreement)
+            elif unknown.is_empty():
+                module->report(at, "no 'init' of '${name}' takes these arguments")
+            else:
+                module->report(at, "nothing here says what '${unknown}' is, so it has to be written: ${name}<...>(...)")
+
+            return INVALID_TYPE
+
+        if solutions.length() > 1:
+            let named : String
+
+            for one in solutions:
+                if not named.is_empty():
+                    named.append(" or ")
+
+                named.append("${name}<${namer.joined(index, one, ", ")}>")
+
+            module->report(at, "this could be ${named}, so which has to be written: ${name}<...>(...)")
+            return INVALID_TYPE
+
+        let made = builder.instantiate_written(index, at, who.module, who.candidate, solutions[0])
+
+        if made == 0:
+            return INVALID_TYPE
+
+        let type = module->types.named(who.module, made)
+
+        initialisation(scope, node, type, arguments)
+
+        return type
+
+    # Record 0052: a range where a value goes is a 'Range<T>'. In the head of a
+    # 'for' it is syntax and does not reach here
+    def range : i32
+        @scope : i32
+        @node : i32
+
+        let types = &module->types
+        let first = query.first_child(node)
+        let second = second_child(node)
+        let left = INVALID_TYPE
+        let right = INVALID_TYPE
+
+        if is_a_number(query.kind_of(first)) and not is_a_number(query.kind_of(second)):
+            right = types->value_of(typed(scope, second, INVALID_TYPE))
+            left = types->value_of(typed(scope, first, right))
+        else:
+            left = types->value_of(typed(scope, first, INVALID_TYPE))
+            right = types->value_of(typed(scope, second, left))
+
+        if left == INVALID_TYPE or right == INVALID_TYPE:
+            return INVALID_TYPE
+
+        if not is_a_number_type(left) or not is_a_number_type(right) or is_a_float(types->get(left).subject):
+            module->report(node, "a range counts, and ${name_of(left)} is not a whole number")
+            return INVALID_TYPE
+
+        if left != right:
+            module->report(node, "a range's two ends are the same type, and these are ${name_of(left)} and ${name_of(right)}")
+            return INVALID_TYPE
+
+        let made = builder.build_generic(index, scope, node, "Range", [left])
+
+        if made == INVALID_TYPE:
+            module->report(node, "a range is a Range<T>, and 'Range' names nothing here")
+
+        return made
+
+    # Record 0053: 'super(...)' gives the base's 'init' its arguments
+    def super_call : i32
+        @scope : i32
+        @node : i32
+        @callee : i32
+        @list : i32
+
+        let base = base_of(scope, callee)
+
+        if base == INVALID_TYPE:
+            return INVALID_TYPE
+
+        initialisation(scope, node, base, construction_arguments(scope, list))
+
+        return module->types.builtin(BUILTIN_VOID)
+
+    # what the class around derives from; reported at the 'super' when there is
+    # none
+    def base_of : i32
+        @scope : i32
+        @at : i32
+
+        let inside = enclosing_class(scope)
+        let base = module->symbols.candidates[inside].base
+
+        if inside == 0:
+            module->report(at, "'super' names the base of a class, and this is not inside one")
+        elif base == INVALID_TYPE:
+            module->report(at, "'super' names the base of a class, and this class derives from nothing")
+
+        return base
+
+    def enclosing_class : i32
+        @scope : i32
+
+        let table = &module->symbols
+
+        while scope != 0:
+            let candidate = 0
+
+            if table->scopes[scope].owner != 0:
+                candidate = table->candidate_of(table->scopes[scope].owner)
+
+            let kind = table->candidates[candidate].kind
+
+            if kind == SymbolKind.Class or kind == SymbolKind.Struct:
+                return candidate
+
+            scope = table->scopes[scope].parent
+
+        return 0
+
+    # the clones of these for a written '<...>', whose arguments are built in
+    # this module's table
+    def instantiated : Array<Candidacy>
+        @scope : i32
+        @at : i32
+        @arguments : i32
+        @found : Array<Candidacy>
+
+        if arguments == 0:
+            return found
+
+        let built : Array<i32>
+        let answer : Array<Candidacy>
+        let generic = false
+
+        for child in query.get_children(arguments):
+            built.add(builder.build(index, scope, child))
+
+        # naming an unbound parameter is not an instantiation (record 0002)
+        for one in built:
+            if one == INVALID_TYPE or module->types.is_a(one, TypeKind.Generic):
+                return found
+
+        for one in found:
+            if kind_of_candidate(one) == SymbolKind.Function and is_generic(one):
+                let made = builder.instantiate_written(index, at, one.module, one.candidate, built)
+
+                generic = true
+
+                if made != 0:
+                    answer.add(candidacy(one.module, made))
+
+        if not generic:
+            module->report(at, "'${query.text_of(at)}' is not generic, so it takes no type arguments")
+
+        return answer
+
+    # every member of this name, a class's own and then its bases': a method of
+    # a base is one more overload (record 0020)
+    def members_named : Array<Candidacy>
+        @left : i32
+        @wanted : String
+
+        let found : Array<Candidacy>
+        let owner = index
+        let type = left
+
+        while type != INVALID_TYPE:
+            let types = &compilation->modules[owner]->types
+            let entry = types->get(types->value_of(type))
+
+            if entry.kind != TypeKind.Named or types->is_a(type, TypeKind.MoveReference):
+                return found
+
+            for one in members_in(candidacy(entry.module, entry.subject), wanted):
+                found.add(one)
+
+            owner = entry.module
+            type = compilation->modules[owner]->symbols.candidates[entry.subject].base
+
+        return found
+
+    # the ones a type's own body declares
+    def members_in : Array<Candidacy>
+        @who : Candidacy
+        @wanted : String
+
+        let found : Array<Candidacy>
+        let holder = compilation->modules[who.module]
+        let table = &holder->symbols
+        let interned = holder->strings.find(hash_name(wanted), wanted)
+        let body = table->scope_owned_by(table->candidates[who.candidate].ast_node)
+
+        if interned == INVALID_STRING or body == 0:
+            return found
+
+        let candidate = table->symbols[table->find(body, interned)].candidates
+
+        while candidate != 0:
+            found.add(candidacy(who.module, candidate))
+            candidate = table->candidates[candidate].next
+
+        return found
+
+    # a pointer to the type whose body this scope is inside
+    def this_type : i32
+        @scope : i32
+
+        let table = &module->symbols
+
+        while scope != 0:
+            switch query.kind_of(table->scopes[scope].owner):
+                case Class:
+                case Struct:
+                case Union:
+                case Enum:
+                    return module->types.pointer(table->candidates[table->candidate_of(table->scopes[scope].owner)].type)
+
+                default:
+                    scope = table->scopes[scope].parent
+
+        return INVALID_TYPE
+
+    # 'a.b' and 'a->b' that are not called. '.' reads through one pointer, and
+    # '->' takes nothing else (record 0018)
+    def member : i32
+        @scope : i32
+        @node : i32
+        @through_pointer : bool
+        @expected : i32
+
+        let types = &module->types
+        let left = types->value_of(typed(scope, query.first_child(node), INVALID_TYPE))
+        let name = second_child(node)
+
+        if left == INVALID_TYPE or name == 0:
+            return INVALID_TYPE
+
+        if query.kind_of(name) == AstNodeKind.GenericName:
+            module->report(query.first_child(name), "a type argument list belongs to a call, and this is not one")
+            return INVALID_TYPE
+
+        let pointer = types->is_a(left, TypeKind.Pointer)
+
+        if through_pointer and not pointer:
+            module->report(name, "'->' needs a pointer, and this is ${name_of(left)}")
+            return INVALID_TYPE
+
+        if pointer:
+            left = types->first_argument(left)
+
+        let found = members_named(left, query.text_of(name))
+
+        if found.is_empty():
+            module->report(name, "${name_of(left)} has no member named '${query.text_of(name)}'")
+            return INVALID_TYPE
+
+        # 'Option.None', which the context has to name a clone for
+        if all_variants(found):
+            let unknown : String
+            let nothing : Array<Argument>
+            let answer = variants(scope, name, found, nothing, false, expected, unknown)
+
+            found = answer
+
+            if found.is_empty():
+                module->report(name, "nothing here says what '${unknown}' is, so the enum has to be written with it: ${name_of(left)}<...>.${query.text_of(name)}")
+                return INVALID_TYPE
+
+        # a method given as a value is bound to its object (record 0071)
+        if kind_of_candidate(found[0]) == SymbolKind.Function:
+            if not chosen_by_expected(name, found, expected):
+                return INVALID_TYPE
+
+            if not pointer and not is_place(query.first_child(node)):
+                module->report(name, "a method of a value with no name cannot be given as a value: nothing would be left to call it on")
+                return INVALID_TYPE
+
+            if query.kind_of(query.first_child(node)) == AstNodeKind.Super:
+                module->report(name, "a method of 'super' is called, not given as a value: through a value it would reach the override")
+                return INVALID_TYPE
+
+        # on the name, which is what names a declaration
+        module->resolutions.set_declaration(name, found[0].module, found[0].candidate)
+
+        return builder.translate(index, found[0].module, value_of_candidate(found[0]))
+
+    # 'Option<i32>' on the left of '.Some(3)': a type standing in an
+    # expression, recorded on the node. Anything else written so is no value
+    def generic_enum : i32
+        @scope : i32
+        @node : i32
+
+        let name = query.first_child(node)
+
+        if query.kind_of(name) != AstNodeKind.Identifier:
+            return INVALID_TYPE
+
+        let chosen = builder.type_symbol(resolver.resolve(index, scope, query.text_of(name)))
+
+        if chosen.candidate == 0 or kind_of_candidate(chosen) != SymbolKind.Enum:
+            return INVALID_TYPE
+
+        let made = builder.build_written_name(index, scope, name, second_child(node))
+        let entry = module->types.get(made)
+
+        if entry.kind != TypeKind.Named:
+            return INVALID_TYPE
+
+        module->resolutions.set_declaration(node, entry.module, entry.subject)
+
+        return made
+
+    # A variant of a generic enum written without the enum's arguments, made
+    # the same variant of a clone: the one the context expects, and otherwise
+    # the one the arguments solve. Every other candidate passes through
+    def variants : Array<Candidacy>
+        @scope : i32
+        @at : i32
+        @found : Array<Candidacy>&
+        @arguments : Array<Argument>&
+        @called : bool
+        @expected : i32
+        @unknown : String&
+
+        let answer : Array<Candidacy>
+
+        if mentions_a_parameter(expected) or any_mentions_a_parameter(arguments):
+            return found
+
+        if is_an_enum(expected):
+            let entry = module->types.get(module->types.value_of(expected))
+            let holder = compilation->modules[entry.module]
+            let made = holder->instantiation_of(entry.subject)
+
+            for one in found:
+                let enumeration = enum_of_variant(one).candidate
+
+                if enumeration != 0 and one.module == entry.module:
+                    if enumeration == entry.subject:
+                        keep(answer, one)
+                    elif made >= 0 and holder->instantiations[made].origin == enumeration:
+                        keep(answer, same_variant(one, entry.subject))
+
+            if not answer.is_empty():
+                return answer
+
+        for one in found:
+            let enumeration = enum_of_variant(one)
+
+            if enumeration.candidate == 0 or not is_unbound_generic(enumeration):
+                keep(answer, one)
+                continue
+
+            let owner = compilation->modules[one.module]
+            let bound : Bound
+            let built : Array<i32>
+
+            # one that carries nothing has nothing to solve from
+            if not called or not owner->types.is_a(owner->symbols.candidates[one.candidate].type, TypeKind.Function):
+                parameters_of(enumeration, bound, built, unknown)
+                continue
+
+            let signature = parameters_here(one)
+
+            if arguments.length() != signature.length() or not solve(scope, signature, arguments, bound) or not parameters_of(enumeration, bound, built, unknown):
+                continue
+
+            let clone = builder.instantiate_written(index, at, enumeration.module, enumeration.candidate, built)
+
+            if clone != 0:
+                keep(answer, same_variant(one, clone))
+
+        return answer
+
+    # the enum a variant is of: what it gives back when it carries something.
+    # Candidate 0 for what is no variant
+    def enum_of_variant : Candidacy
+        @who : Candidacy
+
+        let owner = compilation->modules[who.module]
+        let found = owner->symbols.candidates[who.candidate]
+
+        if found.kind != SymbolKind.Variant or found.type == INVALID_TYPE:
+            return candidacy(0, 0)
+
+        let entry = owner->types.get(found.type)
+
+        if entry.kind == TypeKind.Function:
+            entry = owner->types.get(owner->types.get_arguments(found.type).pop())
+
+        if entry.kind != TypeKind.Named or entry.module != who.module:
+            return candidacy(0, 0)
+
+        return candidacy(entry.module, entry.subject)
+
+    # the variant of the same name in another enum of the same module
+    def same_variant : Candidacy
+        @who : Candidacy
+        @enumeration : i32
+
+        let table = &compilation->modules[who.module]->symbols
+        let theirs : AstQuery
+        let answer = who
+
+        theirs.set_module(compilation->modules[who.module])
+
+        let name = theirs.get_declaration_name(table->candidates[who.candidate].ast_node)
+
+        for one in theirs.get_members(table->candidates[enumeration].ast_node):
+            if theirs.get_declaration_name(one) == name:
+                answer.candidate = table->candidate_of(one)
+
+        return answer
+
+    # the first generic enum whose variant is here, for a hint to name
+    def generic_enum_of : String
+        @found : Array<Candidacy>&
+
+        for one in found:
+            let enumeration = enum_of_variant(one)
+
+            if enumeration.candidate != 0 and is_unbound_generic(enumeration):
+                return namer.declaration_name(enumeration.module, enumeration.candidate)
+
+        return "Enum"
+
+    def all_variants : bool
+        @found : Array<Candidacy>&
+
+        return all_of_kind(found, SymbolKind.Variant)
+
+    def all_of_kind : bool
+        @found : Array<Candidacy>&
+        @kind : SymbolKind
+
+        for one in found:
+            if kind_of_candidate(one) != kind:
+                return false
+
+        return true
+
+    def keep : void
+        @answer : Array<Candidacy>&
+        @who : Candidacy
+
+        for one in answer:
+            if one.module == who.module and one.candidate == who.candidate:
+                return
+
+        answer.add(who)
+
+    # one the source wrote, and not a clone, which keeps its parameter list
+    def is_unbound_generic : bool
+        @who : Candidacy
+
+        return is_generic(who) and compilation->modules[who.module]->instantiation_of(who.candidate) < 0
+
+    def is_an_enum : bool
+        @type : i32
+
+        let entry = module->types.get(module->types.value_of(type))
+
+        return entry.kind == TypeKind.Named and kind_of_candidate(candidacy(entry.module, entry.subject)) == SymbolKind.Enum
+
+    # a named type that is no enum
+    def is_a_class : bool
+        @type : i32
+
+        return module->types.is_a(type, TypeKind.Named) and not is_an_enum(type)
+
+    def kind_of_candidate : SymbolKind
+        @who : Candidacy
+
+        return compilation->modules[who.module]->symbols.candidates[who.candidate].kind
+
+    def second_child : i32
+        @node : i32
+
+        return query.sibling_of(query.first_child(node))
+
+    def name_of : String
+        @type : i32
+
+        return namer.name_of(index, type)
+
+def counted : String
+    @count : i32
+    @what : char*
+
+    if count == 1:
+        return "1 ${what}"
+
+    return "${count} ${what}s"
+
+def was : char*
+    @count : i32
+
+    if count == 1:
+        return "was"
+
+    return "were"

@@ -106,10 +106,11 @@ class NameResolver:
         while scope != 0:
             if interned != INVALID_STRING:
                 let name_at = table->find(scope, interned)
+                let before = found.length()
 
-                gather(found, where, name_at)
+                gather_named(found, where, name_at)
 
-                if name_at != 0 and not only_functions(where, name_at):
+                if found.length() > before and not only_functions(where, name_at):
                     return true
 
             let owner = table->scopes[scope].owner
@@ -222,6 +223,20 @@ class NameResolver:
         while candidate != 0:
             found.add(candidacy(where, candidate))
             candidate = table->candidates[candidate].next
+
+    # the same without a tuple pattern's name that is a variant (record 0072)
+    def gather_named : void
+        @found : Array<Candidacy>&
+        @where : i32
+        @name_at : i32
+
+        let here : Array<Candidacy>
+
+        gather(here, where, name_at)
+
+        for one in here:
+            if not compilation->modules[where]->is_unnamed(one.candidate):
+                found.add(one)
 
     def only_functions : bool
         @where : i32

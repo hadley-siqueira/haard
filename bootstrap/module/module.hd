@@ -8,6 +8,8 @@ import hdc.token.token
 import hdc.source.source_file
 import hdc.log.logger
 import hdc.ast.ast
+import hdc.name_resolver.name_resolver
+import hdc.resolution_table.resolution_table
 import hdc.string_table.string_table
 import hdc.symbol_table.symbol_table
 import hdc.type_table.type_table
@@ -48,6 +50,7 @@ class Module:
     strings : StringTable
     symbols : SymbolTable
     types : TypeTable
+    resolutions : ResolutionTable
     instantiations : Array<Instantiation>
 
     # What a token past the end is, the way TokenStream::get_token answers:
@@ -67,6 +70,19 @@ class Module:
     by_reference : Hash<i32, bool>
     pattern_names : Hash<i32, i32>
     pattern_lengths : Hash<i32, i32>
+
+    # What the type phase knows of an expression besides its type, by node:
+    # one a reference is given and that is no place, so it is held in a
+    # temporary (record 0068); and what is left untyped until its parameter
+    # says which it is -- a variant of a generic enum, with the enum, and a
+    # name of several functions (record 0071)
+    held : Hash<i32, bool>
+    waiting_variants : Hash<i32, Candidacy>
+    waiting_functions : Hash<i32, bool>
+
+    # the captures of a tuple pattern that turned out to be variants, by
+    # candidate: they are no names, and no lookup finds them (record 0072)
+    unnamed : Hash<i32, bool>
 
     # The logger quotes the source, so it is pointed at it here. A Module is
     # never copied -- it is built where it is used and passed by pointer --
@@ -147,6 +163,21 @@ class Module:
 
         pattern_names.add(name, flag)
 
+    def is_pattern_name : bool
+        @name : i32
+
+        return pattern_names.has(name)
+
+    def unname : void
+        @candidate : i32
+
+        unnamed.add(candidate, true)
+
+    def is_unnamed : bool
+        @candidate : i32
+
+        return unnamed.has(candidate)
+
     def set_pattern_length : void
         @for_token : i32
         @length : i32
@@ -161,6 +192,41 @@ class Module:
             return 0
 
         return pattern_lengths[for_token]
+
+    def hold_in_temporary : void
+        @node : i32
+
+        held.add(node, true)
+
+    def held_in_temporary : bool
+        @node : i32
+
+        return held.has(node)
+
+    def wait_as_variant : void
+        @node : i32
+        @enumeration : Candidacy
+
+        waiting_variants.add(node, enumeration)
+
+    # the enum it is a variant of, candidate 0 when it does not wait
+    def waiting_variant : Candidacy
+        @node : i32
+
+        if not waiting_variants.has(node):
+            return candidacy(0, 0)
+
+        return waiting_variants[node]
+
+    def wait_as_function : void
+        @node : i32
+
+        waiting_functions.add(node, true)
+
+    def waits_as_function : bool
+        @node : i32
+
+        return waiting_functions.has(node)
 
     # the clone already made for these arguments, 0 when there is none
     def find_instantiation : i32

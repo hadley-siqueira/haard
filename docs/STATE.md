@@ -87,8 +87,12 @@ made a `u32` sum 64 bits wide on the C++ path (record 0083, amended). Then the
 on every `.hd` of the repository, with nothing found in `hdc`. And the first
 half of the **types**: what each declaration wrote, the names a bare name
 reaches, the clones of generics and record 0018's list, compared with the C++
-phase stopped at the same point, on every program of the suites. See
-`bootstrap/README.md`.
+phase stopped at the same point, on every program of the suites. The second
+half followed, **expressions and overloads** (`ExpressionTyper`,
+`OverloadResolver`, `ResolutionTable`), compared the same way node by node; it
+found seven bugs in `hdc`, fixed (records 0018, 0037, 0039, 0043 and 0067,
+amended).
+See `bootstrap/README.md`.
 
 **A tuple is a struct the compiler writes**, since 2026-10-07 -- record 0067,
 Hadley, built in seven stages, all in. Stage 1: one C++ struct per shape, named by its

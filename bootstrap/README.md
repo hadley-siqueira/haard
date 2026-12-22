@@ -1,11 +1,12 @@
 # hdc, in Haard
 
 The Haard compiler written in Haard. **The scanner, the parser, the module
-loop, the sugar, the symbol table and the types a program writes so far**: a
+loop, the sugar, the symbol table and the types so far**: a
 program is read from its table or its manifests, every module it reaches is
 found, scanned, parsed, its sugar taken apart and its names collected, and
-every declaration has the type it was written with. They are judged by the C++
-compiler's own suites, 546 cases, byte for byte but for three whose diagnostics come from phases not written here yet.
+every declaration and every expression has its type, and every name the
+declaration it means. They are judged by the C++
+compiler's own suites, 547 cases, byte for byte but for three whose diagnostics come from phases not written here yet.
 
 It is laid out as a real Haard project and built the way one is: a manifest
 written by hand, `hdc` writing the whole program as one C++ file, and a C++
@@ -51,11 +52,14 @@ dumps points at one function here and its namesake there.
 | `symbol_table/symbol_collector.hd` | `hdc.symbol_table.symbol_collector` | `src/haard/symbol_table/symbol_collector.cpp` |
 | `symbol_table/implicit_collector.hd` | `hdc.symbol_table.implicit_collector` | `src/haard/symbol_table/implicit_collector.cpp` |
 | `name_resolver/name_resolver.hd` | `hdc.name_resolver.name_resolver` | `src/haard/name_resolver/name_resolver.cpp` |
+| `name_resolver/overload_resolver.hd` | `hdc.name_resolver.overload_resolver` | `src/haard/name_resolver/overload_resolver.cpp` |
+| `resolution_table/resolution_table.hd` | `hdc.resolution_table.resolution_table` | `src/haard/resolution_table/` |
 | `type_table/type_table.hd` | `hdc.type_table.type_table` | `src/haard/type_table/type_table.cpp` |
 | `type_table/type_builder.hd` | `hdc.type_table.type_builder` | `src/haard/type_table/type_builder.cpp` |
 | `type_table/instantiator.hd` | `hdc.type_table.instantiator` | `src/haard/type_table/instantiator.cpp` |
 | `type_table/coercion.hd` | `hdc.type_table.coercion` | `src/haard/type_table/coercion.cpp` |
-| `type_table/type_collector.hd` | `hdc.type_table.type_collector` | `src/haard/type_table/type_collector.cpp`, the first of its two passes |
+| `type_table/type_collector.hd` | `hdc.type_table.type_collector` | `src/haard/type_table/type_collector.cpp`, but for the loop variables |
+| `type_table/expression_typer.hd` | `hdc.type_table.expression_typer` | `src/haard/type_table/expression_typer.cpp` |
 | `type_table/type_namer.hd` | `hdc.type_table.type_namer` | `ExpressionTyper::name_in`, in `src/haard/type_table/` |
 | `tools/dump_tokens.hd` | `hdc.tools.dump_tokens` | `tests/scanner/dump_tokens.cpp` |
 | `tools/parse_and_print.hd` | `hdc.tools.parse_and_print` | `tests/parser/parse_and_print.cpp` |
@@ -68,6 +72,7 @@ dumps points at one function here and its namesake there.
 | `tools/show_sugar.hd` | `hdc.tools.show_sugar` | `tests/sugar/show.cpp` |
 | `tools/lower_sugar.hd` | `hdc.tools.lower_sugar` | `tests/lower_sugar.cpp`, here |
 | `tools/collect_types.hd` | `hdc.tools.collect_types` | `tests/collect_types.cpp`, here |
+| `tools/type_expressions.hd` | `hdc.tools.type_expressions` | `tests/type_expressions.cpp`, here |
 | `tools/text.hd` | `hdc.tools.text` | none: what two of the tools share |
 
 A tool is a program of its own: a file in `tools/` with a `main`. The
@@ -113,12 +118,15 @@ pass, in both languages, and `tests/run.sh` compares the two on every `.hd` of
 the repository -- the tree written back, each node with where its token points,
 and what the pass marks for the phases after it, which no golden shows.
 
-`tests/type_table` prints once the expressions are typed, so it waits for them.
-Until then `collect_types` judges what a declaration **wrote**: it stops both
+`tests/type_table` prints once every `for x in` and `switch` was taken apart, so
+it waits for those two passes. Until then `collect_types` judges what a declaration **wrote**: it stops both
 compilers there and compares, on every program of the suites and on the
 bootstrap's own tools, each name with its type and its base, the clones, what a
 few names reach from each scope, and record 0018's list between the types of
-each module.
+each module. And `type_expressions` judges what is **inferred**, with no loop
+taken apart on either side: the type of every binding and of every expression
+that stands in a statement, the declaration each name and each call means, what
+is a place and what is held in a temporary, and every diagnostic of it.
 
 So the answer to every case was written down before a line of this was, by
 the C++ phase this one has to agree with. The round trip is the parser
@@ -192,11 +200,22 @@ The string table found another:
   sight. Record 0083, amended. Pinned by
   `tests/native/cases/a_literal_past_i32_is_its_type`.
 
+The types found seven, all in `hdc` and all fixed:
+
+- **A clone made in the middle of an expression** left the typer, and the
+  lowerer of `for x in`, in the clone's module; it had no base yet; and a type
+  held while it was made dangled. Record 0039, amended.
+- **Only the first `switch` of a module referred to its subject**, where it is
+  written as a chain of `if`s; the others held a copy. Record 0043, amended.
+- **`[x]` of a loop's `x` was an array of references.** Record 0037, amended.
+- **The largest `usize` was refused as an argument**, by a table read past its
+  end. Record 0018, amended.
+- **`i32[0x10]` had ten elements** and `t[0xf]` was `t[0]`: both were read off
+  their decimal digits. Record 0067, amended.
+
 ## What is next
 
-The second pass of the types, what a binding was **given**: the
-`ExpressionTyper`, the `OverloadResolver` and the `ResolutionTable`, and with
-them the two passes that take apart a `for x in` and a `switch`. Then
+The two passes that take apart a `for x in` and a `switch`. Then
 `tests/type_table` is their judge, and the checks follow.
 Each is judged by its own suite's goldens, the way these are. The support
 package (`docs/PENDING.md`, 2.4) enters with the first phase that needs it.
