@@ -8,13 +8,15 @@ import hdc.token.token
 import hdc.source.source_file
 import hdc.log.logger
 import hdc.ast.ast
+import hdc.string_table.string_table
+import hdc.symbol_table.symbol_table
 
 # One module this one sees, as an index into the compilation's list. The alias
-# is empty when the import has no 'as'; the C++ one interns it, and here it is
-# the text until there is a string table
+# is interned in the importer, the only place it means anything, and
+# INVALID_STRING when the import has no 'as'
 class Dependency:
     module : i32
-    alias : String
+    alias : i32
 
 class Module:
     # the dotted name and the root it was found in: none and -1 for a file
@@ -33,6 +35,8 @@ class Module:
     tokens : Array<Token>
     logger : Logger
     ast : Ast
+    strings : StringTable
+    symbols : SymbolTable
 
     # What a token past the end is, the way TokenStream::get_token answers:
     # a walk off the end reads an end of file instead of past the Array
@@ -104,7 +108,7 @@ class Module:
 
     def add_dependency : void
         @index : i32
-        @alias : String
+        @alias : i32
 
         let made : Dependency
 

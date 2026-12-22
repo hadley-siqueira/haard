@@ -1,0 +1,139 @@
+# hdc.tools.collect_symbols -- the scopes of one file, the names in each and
+# the candidates of each name.
+#
+# The twin of tests/symbol_table/collect.cpp, and its output is the same byte
+# for byte. A file that does not parse prints its diagnostics and nothing else.
+import hdc.ast.ast_node
+import hdc.module.module
+import hdc.scanner.scanner
+import hdc.parser.parser
+import hdc.ast_query.ast_query
+import hdc.symbol_table.symbol_table
+import hdc.symbol_table.symbol_collector
+
+def main : i32
+    @args : String[]
+
+    if args.length() < 2:
+        println("usage: collect_symbols <file.hd>")
+        return 2
+
+    let module : Module
+    let scanner : Scanner
+    let parser : Parser
+    let collector : SymbolCollector
+
+    scanner.set_module(&module)
+    parser.set_module(&module)
+
+    if not scanner.get_tokens(args[1].text()):
+        println("collect_symbols: cannot read ${args[1]}")
+        return 2
+
+    if not module.logger.has_errors():
+        parser.parse()
+
+    if module.logger.has_errors():
+        module.logger.print_all()
+        return 0
+
+    collector.set_module(&module)
+    collector.collect()
+
+    # scope 0 is the sentinel
+    let scope = module.symbols.get_module_scope()
+
+    while scope < module.symbols.scopes.length():
+        print_scope(&module, scope)
+        scope += 1
+
+    return 0
+
+def print_scope : void
+    @module : Module*
+    @scope : i32
+
+    let table = &module->symbols
+    let opened = table->scopes[scope]
+
+    println("scope ${scope}  owner ${owner_of(module, opened.owner)}  parent ${opened.parent}")
+
+    let at = opened.symbols
+
+    while at != 0:
+        println("  ${module->strings.get_text(table->symbols[at].name)}")
+
+        let candidate = table->symbols[at].candidates
+
+        while candidate != 0:
+            let declared = table->candidates[candidate]
+
+            println("    ${name_of(declared.kind)} at node ${declared.ast_node}")
+            candidate = declared.next
+
+        at = table->symbols[at].next
+
+# a block and a loop have no name, so they are told apart by their node
+def owner_of : String
+    @module : Module*
+    @owner : i32
+
+    if owner == 0:
+        return "the module"
+
+    let query : AstQuery
+
+    query.set_module(module)
+
+    switch query.kind_of(owner):
+        case Block:
+            return "a block at node ${owner}"
+
+        case Closure:
+            return "a closure at node ${owner}"
+
+        case ForEach:
+            return "a for-each at node ${owner}"
+
+        case For:
+            return "a for at node ${owner}"
+
+        default:
+            return query.get_declaration_name(owner)
+
+def name_of : char*
+    @kind : SymbolKind
+
+    switch kind:
+        case Function:
+            return "function"
+
+        case Class:
+            return "class"
+
+        case Struct:
+            return "struct"
+
+        case Enum:
+            return "enum"
+
+        case Union:
+            return "union"
+
+        case Field:
+            return "field"
+
+        case Variant:
+            return "variant"
+
+        case Variable:
+            return "variable"
+
+        case Param:
+            return "param"
+
+        case Generic:
+            return "generic"
+
+        default:
+            return "none"

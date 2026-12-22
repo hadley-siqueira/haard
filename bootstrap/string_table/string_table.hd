@@ -1,0 +1,127 @@
+# hdc.string_table.string_table -- the names of one module, each stored once.
+#
+# The twin of src/haard/string_table/. A name is an index, so two names of one
+# module are compared without reading a byte (record 0013).
+
+const INVALID_STRING : i32 = -1
+
+# FNV-1a, pinned by record 0014 and so written here and not asked of std.hash:
+# the number is compared with one another build computed, the C++ one included
+def hash_name : u32
+    @text : String&
+
+    let hash : u32 = 0x811c9dc5
+    let i = 0
+
+    while i < text.length():
+        hash = hash ^ (text[i] as u32)
+        hash = hash * 0x01000193
+        i += 1
+
+    return hash
+
+struct InternedString:
+    offset : i32
+    length : i32
+    hash : u32
+
+    # the next entry of the same hash, INVALID_STRING at the last. The C++ one
+    # keeps a list per hash beside the entries, and here it is threaded
+    # through them
+    next : i32
+
+class StringTable:
+    pool : Array<char>
+    strings : Array<InternedString>
+
+    # a hash to the first entry carrying it
+    by_hash : Hash<i32, i32>
+
+    # the index of this text, appended when it is new
+    def intern : i32
+        @text : String
+
+        let hash = hash_name(text)
+        let found = find(hash, text)
+
+        if found != INVALID_STRING:
+            return found
+
+        let made : InternedString
+        let index = strings.length()
+
+        made.offset = pool.length()
+        made.length = text.length()
+        made.hash = hash
+        made.next = first_of(hash)
+
+        let i = 0
+
+        while i < text.length():
+            pool.add(text[i])
+            i += 1
+
+        strings.add(made)
+        by_hash.add(hash as i32, index)
+
+        return index
+
+    # The index of a name hashed somewhere else, INVALID_STRING when it is not
+    # here. The hash is the probe and the bytes decide: two names may share one
+    def find : i32
+        @hash : u32
+        @text : String
+
+        let index = first_of(hash)
+
+        while index != INVALID_STRING and not is_text(index, text):
+            index = strings[index].next
+
+        return index
+
+    def first_of : i32
+        @hash : u32
+
+        if not by_hash.has(hash as i32):
+            return INVALID_STRING
+
+        return by_hash[hash as i32]
+
+    def is_text : bool
+        @index : i32
+        @text : String&
+
+        if strings[index].length != text.length():
+            return false
+
+        let at = strings[index].offset
+        let i = 0
+
+        while i < text.length():
+            if pool[at + i] != text[i]:
+                return false
+
+            i += 1
+
+        return true
+
+    def get_text : String
+        @index : i32
+
+        let text : String
+        let at = strings[index].offset
+        let end = at + strings[index].length
+
+        while at < end:
+            text.append(pool[at])
+            at += 1
+
+        return text
+
+    def get_hash : u32
+        @index : i32
+
+        return strings[index].hash
+
+    def get_count : i32
+        return strings.length()

@@ -1,0 +1,249 @@
+# hdc.symbol_table.symbol_collector -- a module's tree, turned into names.
+#
+# The twin of src/haard/symbol_table/symbol_collector.cpp, function by function
+# and in the same order. It decides nothing: a name declared twice is two
+# candidates, and choosing between them is the resolver's.
+import hdc.ast.ast_node
+import hdc.module.module
+import hdc.ast_query.ast_query
+import hdc.symbol_table.symbol_table
+
+class SymbolCollector:
+    module : Module*
+    query : AstQuery
+
+    def init : void
+        module = null
+
+    def set_module : void
+        @where : Module*
+
+        module = where
+        query.set_module(where)
+
+    # one walk in source order, and not one per kind: the order is what a
+    # scope enumerates in
+    def collect : void
+        let scope = module->symbols.get_module_scope()
+
+        for node in query.get_declarations():
+            collect_declaration(scope, node, String())
+
+    # One declaration into a scope that exists, under the name given or, when
+    # that is empty, the one it was written with. A clone (record 0002) comes
+    # through here with a name no source can write
+    def collect_declaration : void
+        @scope : i32
+        @node : i32
+        @name : String
+
+        switch query.kind_of(node):
+            case Function:
+                collect_function(scope, node, name)
+
+            case Class:
+                collect_type(scope, node, SymbolKind.Class, name)
+
+            case Struct:
+                collect_type(scope, node, SymbolKind.Struct, name)
+
+            case Enum:
+                collect_type(scope, node, SymbolKind.Enum, name)
+
+            case Union:
+                collect_type(scope, node, SymbolKind.Union, name)
+
+            default:
+                collect_binding(scope, node)
+
+    # the declaration goes where it was written, and its members in a scope of
+    # its own
+    def collect_type : void
+        @scope : i32
+        @declaration : i32
+        @kind : SymbolKind
+        @name : String
+
+        declare(scope, name_or_written(name, declaration), kind, declaration)
+
+        let body = module->symbols.open_scope(scope, declaration)
+        let member_kind = SymbolKind.Field
+
+        if kind == SymbolKind.Enum:
+            member_kind = SymbolKind.Variant
+
+        collect_generic_parameters(body, declaration)
+
+        for member in query.get_members(declaration):
+            if query.kind_of(member) == AstNodeKind.Function:
+                collect_function(body, member, String())
+            else:
+                declare(body, query.get_declaration_name(member), member_kind, member)
+
+    # its parameters go in a scope of its own and its block opens one below,
+    # so a local may shadow a parameter instead of joining it
+    def collect_function : void
+        @scope : i32
+        @declaration : i32
+        @name : String
+
+        declare(scope, name_or_written(name, declaration), SymbolKind.Function, declaration)
+
+        let inside = module->symbols.open_scope(scope, declaration)
+
+        collect_generic_parameters(inside, declaration)
+
+        for param in query.get_params(declaration):
+            declare(inside, query.get_declaration_name(param), SymbolKind.Param, param)
+
+        let block = query.get_block(declaration)
+
+        if block != 0:
+            collect_statement(inside, block)
+
+    # Everything inside a body, without knowing what a statement is: a scope at
+    # every block covers whatever carries one. A closure is the one thing in an
+    # expression that declares anything
+    def collect_statement : void
+        @scope : i32
+        @node : i32
+
+        let inside = scope
+
+        switch query.kind_of(node):
+            case LetDeclaration:
+            case ConstDeclaration:
+                collect_binding(scope, node)
+
+            # the head of a 'for' is not in its block, so what it declares
+            # needs a scope opened here
+            case Block:
+            case For:
+                inside = module->symbols.open_scope(scope, node)
+
+            case ForEach:
+                inside = module->symbols.open_scope(scope, node)
+                collect_loop_variables(inside, node)
+
+            case Closure:
+                collect_closure(scope, node)
+                return
+
+            case Switch:
+                collect_switch(scope, node)
+                return
+
+            default:
+                pass
+
+        for child in query.get_children(node):
+            collect_statement(inside, child)
+
+    def collect_closure : void
+        @scope : i32
+        @closure : i32
+
+        let inside = module->symbols.open_scope(scope, closure)
+
+        for child in query.get_children(closure):
+            if query.kind_of(child) == AstNodeKind.ClosureParameter:
+                declare(inside, query.get_declaration_name(child), SymbolKind.Param, child)
+            else:
+                collect_statement(inside, child)
+
+    # A 'case' that captures declares a name per thing the variant carries, in
+    # the scope of the case that owns the block: cases share a body by the ones
+    # above it having none. The candidate points at the switch, which is where
+    # the type phase finds the subject
+    def collect_switch : void
+        @scope : i32
+        @node : i32
+
+        let subject = query.first_child(node)
+        let pending : Array<i32>
+
+        if subject == 0:
+            return
+
+        let child = query.sibling_of(subject)
+
+        while child != 0:
+            let first = query.first_child(child)
+
+            if query.kind_of(child) == AstNodeKind.Default:
+                collect_statement(scope, first)
+            else:
+                collect_case(scope, node, child, pending)
+
+            child = query.sibling_of(child)
+
+    def collect_case : void
+        @scope : i32
+        @node : i32
+        @one_case : i32
+        @pending : Array<i32>&
+
+        let block = query.sibling_of(query.first_child(one_case))
+
+        for capture in query.get_captures(one_case):
+            pending.add(capture)
+
+        if block == 0:
+            return
+
+        let inside = module->symbols.open_scope(scope, one_case)
+
+        for capture in pending:
+            let name = module->strings.intern(query.text_of(capture))
+
+            # once per name, however many cases of the group bind it
+            if module->symbols.find(inside, name) == 0:
+                module->symbols.declare(inside, name, SymbolKind.Variable, node)
+
+        while not pending.is_empty():
+            pending.pop()
+
+        collect_statement(inside, block)
+
+    # the candidate points at the loop: from the name there is no way back to
+    # the sequence it comes out of
+    def collect_loop_variables : void
+        @scope : i32
+        @for_each : i32
+
+        for variable in query.get_loop_variables(for_each):
+            declare(scope, query.text_of(variable), SymbolKind.Variable, for_each)
+
+    def collect_generic_parameters : void
+        @scope : i32
+        @declaration : i32
+
+        for parameter in query.get_generic_parameters(declaration):
+            declare(scope, query.text_of(parameter), SymbolKind.Generic, parameter)
+
+    # one name per name of the binding, and every one points at the binding
+    def collect_binding : void
+        @scope : i32
+        @statement : i32
+
+        let binding = query.find_child(statement, AstNodeKind.Binding)
+
+        for name in query.get_binding_names(statement):
+            declare(scope, name, SymbolKind.Variable, binding)
+
+    def name_or_written : String
+        @name : String
+        @declaration : i32
+
+        if name.is_empty():
+            return query.get_declaration_name(declaration)
+
+        return name
+
+    def declare : i32
+        @scope : i32
+        @name : String
+        @kind : SymbolKind
+        @node : i32
+
+        return module->symbols.declare(scope, module->strings.intern(name), kind, node)

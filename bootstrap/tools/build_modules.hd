@@ -11,6 +11,7 @@ import hdc.parser.parser
 import hdc.source.source_file
 import hdc.ast_query.ast_query
 import hdc.compilation.compilation
+import hdc.string_table.string_table
 
 def main : i32
     @args : String[]
@@ -126,8 +127,8 @@ def print_module : void
     for dependency in module->dependencies:
         print("        depends on ${dependency.module} ${shown_name(compilation->modules[dependency.module])}")
 
-        if not dependency.alias.is_empty():
-            print(" as ${dependency.alias}")
+        if dependency.alias != INVALID_STRING:
+            print(" as ${module->strings.get_text(dependency.alias)}")
 
         println()
 

@@ -1,10 +1,10 @@
 # hdc, in Haard
 
-The Haard compiler written in Haard. **The scanner, the parser and the module
-loop so far**: a program is read from its table or its manifests, and every
-module it reaches is found, scanned and parsed. They are judged by the C++
-compiler's own suites, 510 cases, byte for byte but for three whose
-diagnostics come from phases not written here yet.
+The Haard compiler written in Haard. **The scanner, the parser, the module loop
+and the symbol table so far**: a program is read from its table or its
+manifests, and every module it reaches is found, scanned, parsed and its names
+collected. They are judged by the C++ compiler's own suites, 525 cases, byte
+for byte but for three whose diagnostics come from phases not written here yet.
 
 It is laid out as a real Haard project and built the way one is: a manifest
 written by hand, `hdc` writing the whole program as one C++ file, and a C++
@@ -12,7 +12,7 @@ compiler turning that into a binary. Nothing here is special to the compiler
 repository except where `std` and `hdc` are found.
 
 ```
-make            build the five tools of tools/ into build/
+make            build the tools of tools/ into build/
 make test       build them and run them against the C++ compiler's goldens
 make cpp        stop after the C++, to look at it
 make table      build with roots.tbl as well, and check both give the same programs
@@ -44,11 +44,16 @@ dumps points at one function here and its namesake there.
 | `manifest/manifest.hd` | `hdc.manifest.manifest` | `src/haard/manifest/manifest.cpp` |
 | `manifest/package_loader.hd` | `hdc.manifest.package_loader` | `src/haard/manifest/package_loader.cpp` |
 | `compilation/compilation.hd` | `hdc.compilation.compilation` | `src/haard/compilation/`, as far as the imports |
+| `string_table/string_table.hd` | `hdc.string_table.string_table` | `src/haard/string_table/` |
+| `symbol_table/symbol_table.hd` | `hdc.symbol_table.symbol_table` | `src/haard/symbol_table/symbol_table.cpp` |
+| `symbol_table/symbol_collector.hd` | `hdc.symbol_table.symbol_collector` | `src/haard/symbol_table/symbol_collector.cpp` |
 | `tools/dump_tokens.hd` | `hdc.tools.dump_tokens` | `tests/scanner/dump_tokens.cpp` |
 | `tools/parse_and_print.hd` | `hdc.tools.parse_and_print` | `tests/parser/parse_and_print.cpp` |
 | `tools/query_declarations.hd` | `hdc.tools.query_declarations` | `tests/ast_query/query.cpp` |
 | `tools/find_modules.hd` | `hdc.tools.find_modules` | `tests/module_finder/find.cpp` |
 | `tools/build_modules.hd` | `hdc.tools.build_modules` | `tests/compilation/build.cpp` |
+| `tools/collect_symbols.hd` | `hdc.tools.collect_symbols` | `tests/symbol_table/collect.cpp` |
+| `tools/check_strings.hd` | `hdc.tools.check_strings` | `tests/string_table/test_string_table.cpp` |
 
 A tool is a program of its own: a file in `tools/` with a `main`. The
 `Makefile` builds each one from the same modules.
@@ -78,6 +83,8 @@ with the goldens that suite already holds:
 | `tests/ast_query` (11) | `query_declarations` | what a file imports and declares |
 | `tests/module_finder` (22) | `find_modules` | what each import resolves to |
 | `tests/compilation` (19) | `build_modules` | the modules, in order, and what each depends on |
+| `tests/symbol_table` (14) | `collect_symbols` | the scopes, the names in each, the candidates of each name |
+| `tests/string_table` (1) | `check_strings` | no golden: the two programs make the same checks and must print the same |
 
 Three cases of `tests/compilation` end in a diagnostic of a phase that is not
 written here yet. `tests/run.sh` names them, compares them up to the
@@ -147,10 +154,18 @@ The module loop found one more:
   memory already given back, with nothing said. Record 0040, amended. Pinned
   by `tests/programs/cases/a_for_keeps_what_it_walks`.
 
+The string table found another:
+
+- **A `u32` beside a large decimal did not wrap.** C++ reads `2246822519` as a
+  `long`, so `mixed * 2246822519` in `std.hash` was 64 bits wide, and the
+  sanitizer said it overflowed. `x + 3000000000` gave a wrong answer in plain
+  sight. Record 0083, amended. Pinned by
+  `tests/native/cases/a_literal_past_i32_is_its_type`.
+
 ## What is next
 
-The phases after the module loop, in the order `hdc` runs them: the string
-table and the symbol table, the sugar, the type table and the name resolver.
+The phases after the symbol table: the sugar, which runs before it, the type
+table and the name resolver.
 Each is judged by its own suite's goldens, the way these are. The support
 package (`docs/PENDING.md`, 2.4) enters with the first phase that needs it.
 

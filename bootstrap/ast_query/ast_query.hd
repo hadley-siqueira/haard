@@ -110,6 +110,90 @@ class AstQuery:
 
         return members
 
+    # an import is not one: what it brings in is not a declaration of this file
+    def get_declarations : Array<i32>
+        let declarations : Array<i32>
+        let node = first_child(module->ast.root)
+
+        while node != 0:
+            if kind_of(node) != AstNodeKind.Import:
+                declarations.add(node)
+
+            node = sibling_of(node)
+
+        return declarations
+
+    def get_params : Array<i32>
+        @function : i32
+
+        return children_of(function, AstNodeKind.Param)
+
+    def get_generic_parameters : Array<i32>
+        @declaration : i32
+
+        return get_children(find_child(declaration, AstNodeKind.GenericParameters))
+
+    # The last expression of the head is the 'in', and what it binds is its
+    # left side. Everything before it binds itself
+    def get_loop_variables : Array<i32>
+        @for_each : i32
+
+        let variables : Array<i32>
+
+        for child in get_children(find_child(for_each, AstNodeKind.ForHead)):
+            let name = child
+
+            if kind_of(child) == AstNodeKind.In or kind_of(child) == AstNodeKind.NotIn:
+                name = first_child(child)
+
+            if name != 0 and kind_of(name) == AstNodeKind.Identifier:
+                variables.add(name)
+
+        return variables
+
+    # a pattern that takes its variant apart is written as a call, so what it
+    # binds is that call's arguments
+    def get_captures : Array<i32>
+        @one_case : i32
+
+        let captures : Array<i32>
+        let pattern = first_child(one_case)
+
+        if pattern == 0 or kind_of(pattern) != AstNodeKind.Call:
+            return captures
+
+        return get_children(sibling_of(first_child(pattern)))
+
+    def get_block : i32
+        @node : i32
+
+        return find_child(node, AstNodeKind.Block)
+
+    # none for 0, which is 'no node here' and has no children
+    def get_children : Array<i32>
+        @node : i32
+
+        let children : Array<i32>
+        let child = first_child(node)
+
+        while child != 0:
+            children.add(child)
+            child = sibling_of(child)
+
+        return children
+
+    def children_of : Array<i32>
+        @node : i32
+        @kind : AstNodeKind
+
+        let children : Array<i32>
+
+        for child in get_children(node):
+            if kind_of(child) == kind:
+                children.add(child)
+
+        return children
+
     # one name, or several when a tuple target takes a value apart
     def get_binding_names : Array<String>
         @statement : i32

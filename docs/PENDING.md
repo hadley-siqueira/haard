@@ -52,8 +52,8 @@ The file system the bootstrap lacked is built (record 0085, 2026-12-18): five na
 Record 0084's bootstrap, steps 2 and 3, is built (2026-12-21): `hdc --emit-asm` compiles
 `hasm`, which assembles itself natively into the same bytes and passes its own suite
 (`toolchain/hasm/tests/bootstrap.sh`, in `make check`). `bootstrap/` (`hdc` in Haard)
-went past the parser on 2026-12-22: `AstQuery`, the finder, the manifests and the module
-loop. Next there, the string table and the symbol table, then the sugar.
+went past the parser on 2026-12-22: `AstQuery`, the finder, the manifests, the module
+loop, the string table and the symbol table. Next there, the sugar, then the type table.
 The other choice is a round of the small bugs of section 1.
 
 ## 1. Bugs and gaps: the front end and the C++ path
@@ -217,8 +217,6 @@ The other choice is a round of the small bugs of section 1.
 3. **Three cases of `tests/compilation` are compared up to their diagnostics**, which come
    from phases not written in Haard yet; `bootstrap/tests/run.sh` names them in `later`,
    and each fails there the day its phase prints something.
-4. **A dependency's alias is kept as text**, where the C++ one interns it: waits for the
-   string table.
 
 ## 7. The agenda (`docs/design/README.md`)
 

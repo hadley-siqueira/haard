@@ -13,6 +13,10 @@
 #   tests/ast_query      build/query_declarations  what a file declares
 #   tests/module_finder  build/find_modules        what an import resolves to
 #   tests/compilation    build/build_modules       the module graph
+#   tests/symbol_table   build/collect_symbols     the scopes and their names
+#   tests/string_table   build/check_strings       the interned names; it has no
+#                                                  goldens, so the two programs
+#                                                  are run and compared
 #
 # Each suite runs from its own directory and names a case 'cases/<name>.hd',
 # or 'cases/<name>' where a case is a directory, because that is how its
@@ -151,6 +155,29 @@ suite parser parse_and_print reprint
 suite ast_query query_declarations file
 suite module_finder find_modules directory
 suite compilation build_modules directory
+suite symbol_table collect_symbols file
+
+echo
+echo "string_table, against what tests/string_table prints"
+
+oracle=$bootstrap/..
+
+if ! out=$(g++ -std=c++20 -I"$oracle/src" -o "$build/test_string_table" \
+        "$oracle/tests/string_table/test_string_table.cpp" \
+        "$oracle/src/haard/string_table/string_table.cpp" 2>&1 \
+        && "$build/test_string_table"); then
+    printf '%sFAIL%s  the C++ one does not build or does not pass\n' "$red" "$reset"
+    printf '%s\n' "$out" | indented
+    failed=$((failed + 1))
+elif ! difference=$(diff -u <(printf '%s\n' "$out") \
+                         <(timeout 5 "$bootstrap/build/check_strings" 2>&1)); then
+    printf '%sFAIL%s  the two print different checks\n' "$red" "$reset"
+    printf '%s\n' "$difference" | indented
+    failed=$((failed + 1))
+else
+    printf '[  1/1] %sPASS%s  every check\n' "$green" "$reset"
+    passed=$((passed + 1))
+fi
 
 echo
 

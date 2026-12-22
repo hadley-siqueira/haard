@@ -1,0 +1,27 @@
+# The names of a pattern are declared in the scope of the case that owns the
+# block, once each however many cases of the group bind them, and point at the
+# switch. A case that captures nothing opens its scope all the same.
+enum Shape:
+    Circle : i32
+    Square : i32
+    Box : (i32, i32)
+    Nothing
+
+def area : i32
+    @shape : Shape
+
+    switch shape:
+        case Circle(side):
+        case Square(side):
+            let twice = side
+            return twice
+
+        case Box(wide, tall):
+            return wide * tall
+
+        case Nothing:
+            return 0
+
+        default:
+            let none = 0
+            return none

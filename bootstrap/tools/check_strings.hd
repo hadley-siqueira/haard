@@ -1,0 +1,154 @@
+# hdc.tools.check_strings -- the interned names of a module, checked.
+#
+# The twin of tests/string_table/test_string_table.cpp, check by check and in
+# its words. That suite has no goldens, so tests/run.sh runs the two and
+# compares what they print: FNV-1a's own vectors, and real collisions of it.
+import hdc.string_table.string_table
+
+def main : i32
+    let failures = 0
+
+    println()
+
+    failures += the_hash_is_fnv1a()
+    failures += a_name_is_stored_once()
+    failures += an_entry_keeps_its_text_and_its_hash()
+    failures += the_empty_name_is_a_name()
+    failures += a_name_is_found_by_a_hash_computed_elsewhere()
+    failures += two_names_of_one_hash_stay_two_names()
+    failures += a_collision_does_not_break_deduplication()
+
+    if failures > 0:
+        return 1
+
+    return 0
+
+# each gives back how many of its checks failed
+
+def the_hash_is_fnv1a : i32
+    let failed = 0
+
+    failed += check("the empty string hashes to the offset basis", hex(hash_name("")), "0x811c9dc5")
+    failed += check("'a' hashes to fnv1a's vector", hex(hash_name("a")), "0xe40c292c")
+    failed += check("'foobar' hashes to fnv1a's vector", hex(hash_name("foobar")), "0xbf9cf968")
+    failed += holds("it is fnv1a and not fnv1", hex(hash_name("a")) != String("0x050c5d7e"))
+
+    return failed
+
+def a_name_is_stored_once : i32
+    let table : StringTable
+    let failed = 0
+    let first = table.intern("println")
+    let again = table.intern("println")
+    let other = table.intern("print")
+
+    failed += check("interning the same name twice gives one index", first, again)
+    failed += holds("a different name gets a different index", other != first)
+    failed += check("and the table holds two names", table.get_count(), 2)
+
+    return failed
+
+def an_entry_keeps_its_text_and_its_hash : i32
+    let table : StringTable
+    let failed = 0
+    let index = table.intern("compress")
+
+    failed += check("the text comes back", table.get_text(index), "compress")
+    failed += check("and the hash is the one hash_name gives", hex(table.get_hash(index)), hex(hash_name("compress")))
+
+    return failed
+
+def the_empty_name_is_a_name : i32
+    let table : StringTable
+    let failed = 0
+    let index = table.intern("")
+
+    failed += check("the empty string interns", table.get_count(), 1)
+    failed += check("and comes back empty", table.get_text(index), "")
+
+    return failed
+
+def a_name_is_found_by_a_hash_computed_elsewhere : i32
+    let module_a : StringTable
+    let module_b : StringTable
+    let failed = 0
+
+    module_a.intern("archive")
+
+    let in_b = module_b.intern("archive")
+    let hash = module_a.get_hash(module_a.find(hash_name("archive"), "archive"))
+
+    failed += check("a hash from another table finds the name", module_b.find(hash, "archive"), in_b)
+    failed += check("and a name the table does not have is not found", module_b.find(hash_name("compress"), "compress"), INVALID_STRING)
+
+    return failed
+
+def two_names_of_one_hash_stay_two_names : i32
+    let table : StringTable
+    let failed = 0
+
+    failed += check("costarring and liquid really do collide", hex(hash_name("costarring")), hex(hash_name("liquid")))
+
+    let costarring = table.intern("costarring")
+    let liquid = table.intern("liquid")
+
+    failed += holds("colliding names get different indices", costarring != liquid)
+    failed += check("and the table holds both", table.get_count(), 2)
+    failed += check("the first keeps its text", table.get_text(costarring), "costarring")
+    failed += check("the second keeps its text", table.get_text(liquid), "liquid")
+    failed += check("find picks the one whose bytes match", table.find(hash_name("liquid"), "liquid"), liquid)
+    failed += check("and the other one by its bytes", table.find(hash_name("costarring"), "costarring"), costarring)
+    failed += check("a name sharing the hash and absent is not found", table.find(hash_name("costarring"), "macallums"), INVALID_STRING)
+
+    return failed
+
+def a_collision_does_not_break_deduplication : i32
+    let table : StringTable
+
+    table.intern("declinate")
+    table.intern("macallums")
+    table.intern("declinate")
+    table.intern("macallums")
+
+    return check("two colliding names interned twice are still two", table.get_count(), 2)
+
+def check : i32
+    @name : char*
+    @got : String
+    @want : String
+
+    if got == want:
+        println("PASS  ${name}")
+        return 0
+
+    println("FAIL  ${name}")
+    println("       got: '${got}'")
+    println("      want: '${want}'")
+
+    return 1
+
+def check : i32
+    @name : char*
+    @got : i32
+    @want : i32
+
+    return check(name, "${got}", "${want}")
+
+def holds : i32
+    @name : char*
+    @held : bool
+
+    return check(name, held as i32, 1)
+
+def hex : String
+    @value : u32
+
+    let digits : String = "0123456789abcdef"
+    let text : String = "0x"
+    let shift : u32 = 32
+
+    while shift > 0:
+        shift -= 4
+        text.append(digits[((value >> shift) & 15) as i32])
+
+    return text

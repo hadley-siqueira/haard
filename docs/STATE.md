@@ -79,7 +79,10 @@ also has the **module loop**: `AstQuery`, `ModuleFinder`, the manifests and
 `Compilation`, judged by `tests/ast_query`, `tests/module_finder` and
 `tests/compilation` (52 cases more, 3 of them up to the diagnostics of phases
 not written yet). That found one more bug in `hdc`, fixed: `for x in f()`
-walked a value that had already ended (record 0040, amended). See
+walked a value that had already ended (record 0040, amended). The same day it
+got the **string table and the symbol table**, judged by `tests/string_table`
+and `tests/symbol_table`, and found another, fixed: a decimal past an `int`
+made a `u32` sum 64 bits wide on the C++ path (record 0083, amended). See
 `bootstrap/README.md`.
 
 **A tuple is a struct the compiler writes**, since 2026-10-07 -- record 0067,

@@ -1,0 +1,35 @@
+scope 1  owner the module  parent 0
+  Shape
+    enum at node 2
+  area
+    function at node 26
+scope 2  owner Shape  parent 1
+  Circle
+    variant at node 10
+  Square
+    variant at node 15
+  Box
+    variant at node 22
+  Nothing
+    variant at node 25
+scope 3  owner area  parent 1
+  shape
+    param at node 36
+scope 4  owner a block at node 37  parent 3
+scope 5  owner   parent 4
+  side
+    variable at node 38
+scope 6  owner a block at node 50  parent 5
+  twice
+    variable at node 55
+scope 7  owner   parent 4
+  wide
+    variable at node 38
+  tall
+    variable at node 38
+scope 8  owner a block at node 65  parent 7
+scope 9  owner   parent 4
+scope 10  owner a block at node 72  parent 9
+scope 11  owner a block at node 76  parent 4
+  none
+    variable at node 81
