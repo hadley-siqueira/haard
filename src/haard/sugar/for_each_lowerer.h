@@ -6,6 +6,7 @@
 #include <haard/type_table/expression_typer.h>
 #include <set>
 #include <utility>
+#include <vector>
 
 namespace haard {
     class TypeCollector;
@@ -119,6 +120,12 @@ namespace haard {
             u32 make_loop_binding(u32 variable, u32 expression);
 
             // '<receiver>.<method>()', the calls a cursor answers
+            // a local for each value the sequence builds with no name, so it
+            // outlives the walk. Gives back what stands in the node's place
+            u32 hold(u32 scope, u32 node, std::vector<u32>& statements);
+            void hold_receivers(u32 scope, u32 node,
+                                std::vector<u32>& statements);
+
             u32 call_on(u32 receiver, const std::string& method);
 
             u32 identifier_like(u32 token);

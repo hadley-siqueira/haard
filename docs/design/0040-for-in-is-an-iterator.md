@@ -312,10 +312,46 @@ statement checker and the emitter already follow.
 ### What it still costs
 
 The sequence of a fixed array loop is **re-indexed every turn** — `fixed[__i0]`
-— because binding it to a local would copy it. For a name that is free; for
-`for x in f()[0]` it is a call per element. Nothing in the language can return
-a fixed array by value today, so it cannot bite yet.
+— because binding it to a local would copy it. For a name that is free, and
+what it is reached through is evaluated once since 2026-12-22 (below).
 
 And `iterator()` is still written by hand in the library the way this record
 said it would be: default-construct the cursor, then assign its fields. The
 day a value can be constructed with arguments, those three lines become one.
+
+## What a walk keeps alive, 2026-12-22
+
+A cursor points at what it walks, and a value with no name dies with the
+statement that built it. So `for x in q.many()`, with `many` giving back an
+`Array<i32>`, was
+
+```haard
+let __c0 = q.many().iterator()     # and the Array ends here
+```
+
+and every turn read memory already given back, on every path, with nothing
+said. The bootstrap's `AstQuery` found it: the first program to loop over what
+a call gives.
+
+Each value the sequence builds with no name has a local of its own now, before
+the cursor, and the block of the loop ends it after the walk:
+
+```haard
+let __s0 = q.many()
+let __c1 = __s0.iterator()
+```
+
+- **The receivers too, innermost first**, which is the order they were
+  evaluated in. `make().held` keeps what `make()` gave and walks its field with
+  no copy of it; `ages().items()` keeps the Hash and the `HashItems` that
+  points at it; `make()[0]`, and a method giving back a `T&` or a `T*`, keep
+  what they reach into.
+- **What has a name is not copied**: a variable, a field, an element, a `T&`
+  or a pointer is walked where it is, so writing through `x` still writes there.
+- **A fixed array inside such a value** (`pair().both`) is held the same way.
+  The call was written into the element, so g++ refused it.
+- **Not an argument's**: in `for x in view(make())`, what `make()` gave ends
+  before the walk, as it did in C++ until C++23.
+
+Case `tests/programs/cases/a_for_keeps_what_it_walks`, on all three paths: each
+value says when it ends.

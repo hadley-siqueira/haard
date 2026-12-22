@@ -169,6 +169,27 @@ u32 ForEachLowerer::over_a_cursor(u32 scope, u32 for_each, u32 variable,
     // what follows it there is not what follows it here
     module->get_ast()->get_node(container)->set_sibling(0);
 
+    // what the sequence builds with no name lives as long as the walk. Not
+    // for a class with no 'iterator', which is about to be refused with its
+    // loop left as it stands
+    std::vector<u32> statements;
+    u32 walked = typer.type_of(index, scope, container, INVALID_TYPE);
+
+    if (walked != INVALID_TYPE) {
+        TypeTable* types = module->get_types();
+
+        walked = types->value_of(walked);
+
+        if (types->get_type(walked)->kind == TYPE_POINTER) {
+            walked = types->get_argument(
+                types->get_type(walked)->first_argument);
+        }
+    }
+
+    if (walked != INVALID_TYPE && typer.has_member(walked, "iterator")) {
+        container = hold(scope, container, statements);
+    }
+
     u32 made = call_on(container, "iterator");
 
     // Typed here, and written down on the local, because the loop variable is
@@ -214,7 +235,9 @@ u32 ForEachLowerer::over_a_cursor(u32 scope, u32 for_each, u32 variable,
         make_loop_binding(variable, call_on(identifier_like(name), "next"));
 
     prepend(body, declaration);
-    rewrite_into_block(for_each, std::vector<u32>{cursor, loop});
+    statements.push_back(cursor);
+    statements.push_back(loop);
+    rewrite_into_block(for_each, statements);
 
     return first_child(declaration);
 }
@@ -233,8 +256,10 @@ u32 ForEachLowerer::over_a_fixed_array(u32 scope, u32 for_each, u32 variable,
                                        u32 container, u32 length) {
     u32 body = child_of(for_each, AST_BLOCK);
     u32 name = name_for("__i");
+    std::vector<u32> statements;
 
     module->get_ast()->get_node(container)->set_sibling(0);
+    container = hold(scope, container, statements);
 
     u32 counted = make_local(scope, name, integer("0"),
                              module->get_types()->builtin(BUILTIN_I32));
@@ -250,7 +275,9 @@ u32 ForEachLowerer::over_a_fixed_array(u32 scope, u32 for_each, u32 variable,
         name, condition_of(name, integer(std::to_string(length)), false),
         body);
 
-    rewrite_into_block(for_each, std::vector<u32>{counted, loop});
+    statements.push_back(counted);
+    statements.push_back(loop);
+    rewrite_into_block(for_each, statements);
 
     return first_child(declaration);
 }
@@ -471,6 +498,91 @@ bool ForEachLowerer::gives_a_tuple(u32 scope, u32 container, u32 type,
 
     return types->get_type(given)->kind == TYPE_TUPLE
         && types->get_arguments(given).size() == length;
+}
+
+// A cursor points at what it walks, and a value with no name dies with the
+// statement that built it: 'for x in f()' walked memory already given back,
+// with nothing said (found 2026-12-22 by the bootstrap's module loop). So
+// each such value gets a local of its own, before the cursor:
+//
+//     let __s0 = f()
+//     let __c1 = __s0.iterator()
+//
+// The receivers come first and innermost first, which is the order they were
+// evaluated in: 'make().held' keeps what 'make()' gave and walks its field
+// with no copy of it, and 'make().items()' keeps both. What has a name, or
+// is reached through a pointer or a 'T&', stays where it is.
+//
+// Gives back what to write in the node's place, which is the node itself when
+// it has nothing to hold. Asked after the expression was typed
+u32 ForEachLowerer::hold(u32 scope, u32 node, std::vector<u32>& statements) {
+    hold_receivers(scope, node, statements);
+
+    switch (kind_of(node)) {
+    // a name, a member or what a pointer points at is not built here, and a
+    // bracket is what is inside it
+    case AST_IDENTIFIER:
+    case AST_SCOPE:
+    case AST_DOT:
+    case AST_ARROW:
+    case AST_DEREFERENCE:
+    case AST_PARENTHESIS:
+        return node;
+
+    default:
+        break;
+    }
+
+    u32 type = module->get_resolutions()->get(node)->type;
+
+    if (type == INVALID_TYPE
+        || module->get_types()->get_type(type)->kind != TYPE_NAMED) {
+        return node;
+    }
+
+    u32 name = name_for("__s");
+
+    statements.push_back(make_local(scope, name, node, type));
+
+    return identifier_like(name);
+}
+
+// the same, for what this expression reaches through: the left of a '.', of a
+// '[]', and of the '.' a method is called by
+void ForEachLowerer::hold_receivers(u32 scope, u32 node,
+                                    std::vector<u32>& statements) {
+    u32 child = first_child(node);
+
+    if (child == 0) {
+        return;
+    }
+
+    switch (kind_of(node)) {
+    case AST_CALL:
+        if (kind_of(child) == AST_DOT || kind_of(child) == AST_ARROW) {
+            hold_receivers(scope, child, statements);
+        }
+
+        return;
+
+    case AST_DOT:
+    case AST_ARROW:
+    case AST_INDEX:
+    case AST_PARENTHESIS:
+        break;
+
+    default:
+        return;
+    }
+
+    u32 after = sibling_of(child);
+
+    module->get_ast()->get_node(child)->set_sibling(0);
+
+    u32 held = hold(scope, child, statements);
+
+    module->get_ast()->get_node(held)->set_sibling(after);
+    module->get_ast()->get_node(node)->set_children(held);
 }
 
 u32 ForEachLowerer::call_on(u32 receiver, const std::string& method) {

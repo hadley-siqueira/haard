@@ -1,0 +1,149 @@
+# A cursor points at what it walks, so what a 'for' builds with no name to walk
+# it has to live until the walk is over (record 0040, amended 2026-12-22). Each
+# Shelf says when it ends: after its loop, never before.
+
+class Shelf:
+    held : Array<i32>
+    label : i32
+
+    def init : void
+        @label : i32
+        this.label = label
+        held.add(label + 1)
+        held.add(label + 2)
+
+    def init : void
+        @other : Shelf&
+        label = other.label
+        held = other.held
+
+    def destroy : void
+        println("  shelf ${label} ends")
+
+    def copied : Array<i32>
+        let made : Array<i32>
+
+        for x in held:
+            made.add(x * 10)
+
+        return made
+
+    def named : Array<i32>&
+        return held
+
+    def pointed : Array<i32>*
+        return &held
+
+    def operator[] : Array<i32>&
+        @i : i32
+        return held
+
+class Pair:
+    both : i32[2]
+
+def pair : Pair
+    let made : Pair
+
+    made.both[0] = 71
+    made.both[1] = 72
+    println("  a pair is made")
+    return made
+
+def shelf : Shelf
+    @label : i32
+    return Shelf(label)
+
+def ages : Hash<i32, i32>
+    let made : Hash<i32, i32>
+
+    made.add(80, 1)
+    return made
+
+# a return out of the loop ends what it walks too
+def first : i32
+    for x in shelf(90).held:
+        return x
+
+    return 0
+
+def main : i32
+    println("a value")
+
+    for x in shelf(10).copied():
+        println(x)
+
+    println("a field of a value")
+
+    for x in shelf(20).held:
+        println(x)
+
+    println("a reference into a value")
+
+    for x in shelf(30).named():
+        println(x)
+
+    println("a pointer into a value")
+
+    for x in shelf(40).pointed():
+        println(x)
+
+    println("an element of a value")
+
+    for x in shelf(50)[0]:
+        println(x)
+
+    println("in brackets, and one inside another")
+
+    for x in (shelf(60).held):
+        for y in shelf(x).held:
+            println(y)
+
+    # built once, and not again for each element
+    println("a fixed array of a value")
+
+    for x in pair().both:
+        println(x)
+
+    println("a tuple taken apart, twice")
+
+    for (k, v) in ages():
+        println(k + v)
+
+    for (k, v) in ages().items():
+        println(k + v)
+
+    println("a sum, a literal and a construction")
+
+    let c : Array<i32>
+
+    c.add(5)
+
+    for letter in String("ab") + String("c"):
+        print(letter)
+
+    println()
+
+    for x in [6, 7]:
+        println(x)
+
+    for x in Array<i32>(c):
+        println(x)
+
+    println("a return out of the loop")
+    println(first())
+
+    # and what has a name is walked where it is, so writing through 'x' stays
+    println("what has a name is not copied")
+
+    let kept = Shelf(100)
+
+    for x in kept.held:
+        x = 0
+
+    for x in kept.named():
+        x += 1
+
+    for x in kept.pointed():
+        println(x)
+
+    return 0

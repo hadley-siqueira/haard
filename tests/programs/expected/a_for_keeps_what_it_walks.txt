@@ -1,0 +1,49 @@
+a value
+110
+120
+  shelf 10 ends
+a field of a value
+21
+22
+  shelf 20 ends
+a reference into a value
+31
+32
+  shelf 30 ends
+a pointer into a value
+41
+42
+  shelf 40 ends
+an element of a value
+51
+52
+  shelf 50 ends
+in brackets, and one inside another
+62
+63
+  shelf 61 ends
+63
+64
+  shelf 62 ends
+  shelf 60 ends
+a fixed array of a value
+  a pair is made
+71
+72
+a tuple taken apart, twice
+81
+81
+a sum, a literal and a construction
+abc
+6
+7
+5
+a return out of the loop
+  shelf 90 ends
+91
+what has a name is not copied
+1
+1
+  shelf 100 ends
+--- files:
+--- exit: 0

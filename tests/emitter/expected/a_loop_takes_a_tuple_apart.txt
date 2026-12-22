@@ -142,9 +142,10 @@ int32_t h0_37_main() {
         (uint32_t&)h0_38_result += (uint32_t)1;
     }
     {
-        h0_17_SquareCursor h0_57___c1 = h0_39_s.m_items().m_iterator();
-        while (h0_57___c1.m_has_next()) {
-            h_tup_t2rb6rb6 h0_43___e0 = h0_57___c1.m_next();
+        h0_13_SquaresItems h0_57___s2 = h0_39_s.m_items();
+        h0_17_SquareCursor h0_58___c1 = h0_57___s2.m_iterator();
+        while (h0_58___c1.m_has_next()) {
+            h_tup_t2rb6rb6 h0_43___e0 = h0_58___c1.m_next();
             int32_t &h0_44_n = h0_43___e0.e0;
             int32_t &h0_45_square = h0_43___e0.e1;
             h0_45_square = (int32_t)((uint32_t)h0_44_n * (uint32_t)h0_44_n);
@@ -155,9 +156,9 @@ int32_t h0_37_main() {
     }
     h_tup_t2b6t2b6b6 h0_46_pairs[2] = {h_tup_t2b6t2b6b6{1, h_tup_t2b6b6{2, 3}}, h_tup_t2b6t2b6b6{4, h_tup_t2b6b6{5, 6}}};
     {
-        int32_t h0_58___i2 = 0;
-        for (; h0_58___i2 < 2; h0_58___i2 = (int32_t)((uint32_t)h0_58___i2 + (uint32_t)1)) {
-            h_tup_t2b6t2b6b6 &h0_47___e1 = h0_46_pairs[__index(h0_58___i2, 2)];
+        int32_t h0_59___i3 = 0;
+        for (; h0_59___i3 < 2; h0_59___i3 = (int32_t)((uint32_t)h0_59___i3 + (uint32_t)1)) {
+            h_tup_t2b6t2b6b6 &h0_47___e1 = h0_46_pairs[__index(h0_59___i3, 2)];
             int32_t &h0_48_a = h0_47___e1.e0;
             int32_t &h0_49_b = h0_47___e1.e1.e0;
             (uint32_t&)h0_48_a += (uint32_t)h0_49_b;
@@ -168,9 +169,9 @@ int32_t h0_37_main() {
     }
     int32_t h0_50_plain[2] = {1, 2};
     {
-        int32_t h0_59___i3 = 0;
-        for (; h0_59___i3 < 2; h0_59___i3 = (int32_t)((uint32_t)h0_59___i3 + (uint32_t)1)) {
-            int32_t &h0_51_x = h0_50_plain[__index(h0_59___i3, 2)];
+        int32_t h0_60___i4 = 0;
+        for (; h0_60___i4 < 2; h0_60___i4 = (int32_t)((uint32_t)h0_60___i4 + (uint32_t)1)) {
+            int32_t &h0_51_x = h0_50_plain[__index(h0_60___i4, 2)];
             (uint32_t&)h0_51_x += (uint32_t)10;
         }
     }
@@ -181,9 +182,9 @@ int32_t h0_37_main() {
     int32_t h0_53_firsts = 0;
     h0_52_both.h0_23_held = &h0_39_s;
     {
-        h0_17_SquareCursor h0_60___c4 = h0_52_both.m_iterator();
-        while (h0_60___c4.m_has_next()) {
-            h_tup_t2rb6rb6 h0_54___e2 = h0_60___c4.m_next();
+        h0_17_SquareCursor h0_61___c5 = h0_52_both.m_iterator();
+        while (h0_61___c5.m_has_next()) {
+            h_tup_t2rb6rb6 h0_54___e2 = h0_61___c5.m_next();
             int32_t &h0_55_n = h0_54___e2.e0;
             (uint32_t&)h0_53_firsts += (uint32_t)h0_55_n;
         }
