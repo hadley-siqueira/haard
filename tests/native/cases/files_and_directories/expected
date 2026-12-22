@@ -1,0 +1,26 @@
+--- output:
+here is absolute: true
+here is a directory: true
+here is not a file: true
+here is canonical: true
+here is normal: true
+0:
+3: a.txt b.hd c.hd
+b.hd: exists true, file true, directory false, size 6
+a.txt: size 0
+c.hd: size 3
+./c.hd: size 3
+nothing: exists false, file false, directory false, size 0
+.: directory true, ..: directory true
+here: exists true, size 0
+b.hd by its whole path: file true, size 6
+b.hd seen from its directory: b.hd
+its directory is here: true
+0:
+0:
+missing/x will not open: true
+missing/x is not there: true
+153 names, from a.txt to c.hd
+the 4th is a_file_with_a_rather_long_name_1002.txt, the 150th a_file_with_a_rather_long_name_1148.txt
+in order: true
+--- exit: 0

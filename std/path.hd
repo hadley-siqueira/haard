@@ -1,0 +1,232 @@
+# std/path.hd -- a path is a String, and these take one apart and put one
+# together (Hadley 2026-12-18, PENDING 6.1). None of them asks the disk but
+# 'canonical', which asks where the program runs; what is at a path is
+# std.file's.
+#
+# A path is '/'-separated, and absolute when it starts with one. Two paths to one
+# file through a symbolic link stay two paths: 'canonical' works on the text
+# alone, which is all the compiler needs of it, since it never searches (record
+# 0010). Resolving a link can come later without changing a name here.
+import std.file
+
+def is_absolute : bool
+    @path : String
+    return path.length() > 0 and path[0] == '/'
+
+# the second under the first, unless it is absolute already; one '/' between them
+def join : String
+    @first : String
+    @second : String
+
+    if second.is_empty():
+        return first
+
+    if first.is_empty() or is_absolute(second):
+        return second
+
+    let made = first
+
+    if first[first.length() - 1] != '/':
+        made.append('/')
+
+    made.append(second)
+
+    return made
+
+# What holds the last name: 'a/b' for 'a/b/c.hd', '/' for '/a' and for '/', and
+# nothing for a name alone. Slashes at the end are not a name
+def parent : String
+    @path : String
+
+    let end = end_of_names(path)
+    let slash = last_of(path, '/', end)
+
+    if slash < 0:
+        return String()
+
+    # the slashes before the last name go with it, but a root keeps its own
+    let cut = slash
+
+    while cut > 0 and path[cut - 1] == '/':
+        cut = cut - 1
+
+    if cut == 0:
+        return String("/")
+
+    return slice(path, 0, cut)
+
+# the last name: 'c.hd' for 'a/b/c.hd', 'b' for 'a/b/', and nothing for '/'
+def file_name : String
+    @path : String
+
+    let end = end_of_names(path)
+
+    return slice(path, last_of(path, '/', end) + 1, end)
+
+# The last name's, from its last '.': '.hd' for 'c.hd', '.gz' for 'c.tar.gz'. A
+# name that starts with its only '.' has none, and neither do '.' and '..'
+def extension : String
+    @path : String
+
+    let name = file_name(path)
+    let dot = last_of(name, '.', name.length())
+
+    if dot <= 0 or name == String(".."):
+        return String()
+
+    return slice(name, dot, name.length())
+
+# the path with its last name's extension taken off
+def without_extension : String
+    @path : String
+
+    let taken = extension(path)
+
+    return slice(path, 0, end_of_names(path) - taken.length())
+
+# The same path, written once: no '.', no empty name, and a '..' takes the name
+# before it away. An absolute path cannot climb above its root; a relative one
+# keeps the '..' it cannot take away. What is left of nothing is '.'
+def normalize : String
+    @path : String
+
+    let given = names_of(path)
+    let kept : Array<String>
+    let absolute = is_absolute(path)
+
+    for name in given:
+        if name != String(".."):
+            kept.add(name)
+        elif kept.length() > 0 and kept[kept.length() - 1] != String(".."):
+            kept.pop()
+        elif not absolute:
+            kept.add(name)
+
+    let made : String
+
+    if absolute:
+        made.append('/')
+
+    written(made, kept, 0)
+
+    if made.is_empty():
+        made.append('.')
+
+    return made
+
+# where the program runs, then the path from it, written once
+def canonical : String
+    @path : String
+    return normalize(join(current_directory(), path))
+
+# The path as seen from the base: 'b/c.hd' for '/a/b/c.hd' from '/a', '../../b'
+# for '/a/b' from '/a/c/d', and '.' for itself. Both absolute or both relative,
+# and neither keeping a '..' that 'normalize' could not take away
+def relative_to : String
+    @path : String
+    @base : String
+
+    let to = names_of(normalize(path))
+    let from = names_of(normalize(base))
+    let same = 0
+
+    while same < to.length() and same < from.length() and to[same] == from[same]:
+        same = same + 1
+
+    let made : String
+    let i = same
+
+    while i < from.length():
+        if not made.is_empty():
+            made.append('/')
+
+        made.append("..")
+        i = i + 1
+
+    if same < to.length() and not made.is_empty():
+        made.append('/')
+
+    written(made, to, same)
+
+    if made.is_empty():
+        made.append('.')
+
+    return made
+
+# ---- what the above share
+
+# the names between the slashes, with neither an empty one nor '.'
+def names_of : Array<String>
+    @path : String
+
+    let names : Array<String>
+    let i = 0
+
+    while i < path.length():
+        let start = i
+
+        while i < path.length() and path[i] != '/':
+            i = i + 1
+
+        let name = slice(path, start, i)
+
+        if not name.is_empty() and name != String("."):
+            names.add(name)
+
+        i = i + 1
+
+    return names
+
+# the names from 'first' on after what is made, a '/' between each two
+def written : void
+    @made : String&
+    @names : Array<String>&
+    @first : i32
+
+    let i = first
+
+    while i < names.length():
+        if i > first:
+            made.append('/')
+
+        made.append(names[i])
+        i = i + 1
+
+# where the last name ends: before the slashes at the end, but a root's own
+def end_of_names : i32
+    @path : String
+
+    let end = path.length()
+
+    while end > 1 and path[end - 1] == '/':
+        end = end - 1
+
+    return end
+
+# the last 'c' before 'end', or -1
+def last_of : i32
+    @text : String&
+    @c : char
+    @end : i32
+
+    let i = end - 1
+
+    while i >= 0 and text[i] != c:
+        i = i - 1
+
+    return i
+
+# what is from 'from' up to 'to', which is not in it
+def slice : String
+    @text : String&
+    @from : i32
+    @to : i32
+
+    let made : String
+    let i = from
+
+    while i < to:
+        made.append(text[i])
+        i = i + 1
+
+    return made

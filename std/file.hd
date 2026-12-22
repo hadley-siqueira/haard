@@ -86,3 +86,76 @@ def open_write : File*
         return null
 
     return new File(handle)
+
+# ---- what is at a path, and what a directory holds (Hadley 2026-12-18,
+# PENDING 6.1). A path is std.path's: a String
+
+def exists : bool
+    @path : String
+    let size : u64 = 0
+    return __fs_stat(path.text(), &size) != 0
+
+def is_file : bool
+    @path : String
+    let size : u64 = 0
+    return __fs_stat(path.text(), &size) == 1
+
+def is_directory : bool
+    @path : String
+    let size : u64 = 0
+    return __fs_stat(path.text(), &size) == 2
+
+# in bytes, and 0 for what is not a file
+def file_size : u64
+    @path : String
+    let size : u64 = 0
+    __fs_stat(path.text(), &size)
+    return size
+
+# The names in the directory, in order, without '.' and '..'; none when it is not
+# one. The order is the bytes' (String's '<'), so that a program sees the same
+# list on every file system and every path
+def list_directory : Array<String>
+    @path : String
+
+    let names : Array<String>
+    let handle = __fs_open_directory(path.text())
+
+    if handle == null:
+        return names
+
+    let name = __fs_next_entry(handle)
+
+    while name != null:
+        names.add(String(name))
+        name = __fs_next_entry(handle)
+
+    __fs_close_directory(handle)
+
+    # each one into its place among those before it: a directory holds a few
+    let i = 1
+
+    while i < names.length():
+        let held = names[i]
+        let j = i
+
+        while j > 0 and held < names[j - 1]:
+            names[j] = names[j - 1]
+            j = j - 1
+
+        names[j] = held
+        i = i + 1
+
+    return names
+
+# where the program runs, absolute; nothing if it cannot be told
+def current_directory : String
+    let made : String
+    let buffer = new char[4096]
+
+    if __fs_current_directory(buffer, 4096):
+        made.append(buffer)
+
+    delete[] buffer
+
+    return made

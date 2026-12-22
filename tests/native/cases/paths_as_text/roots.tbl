@@ -1,0 +1,11 @@
+# The library at the repository's root, not a copy: std.path is what is tested
+prelude
+    std -> ../../../../std
+    import std.array
+    import std.string
+    import std.io
+
+root ../../../../std = std
+
+root myapp = myapp
+    std -> ../../../../std

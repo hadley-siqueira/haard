@@ -170,6 +170,19 @@ namespace haard {
             std::map<std::string, std::vector<u8>> files;
             std::map<u64, OpenFile> open_files;
 
+            // The file system a run sees (Hadley 2026-12-18): it runs in '/',
+            // which is its only directory and starts empty, and a file is
+            // known by its path made absolute from there, so 'a', './a' and
+            // '/a' are one. An open directory is the names it had when opened
+            std::string file_key(const std::string& path);
+
+            struct OpenDirectory {
+                std::vector<std::string> names;
+                u32 position;
+            };
+
+            std::map<u64, OpenDirectory> open_directories;
+
             // a char* argument read as the text it points at
             std::string text_at(u64 address);
 

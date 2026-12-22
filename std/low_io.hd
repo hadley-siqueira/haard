@@ -1,7 +1,7 @@
 # std/low_io.hd -- the floor of Haard's input and output, and nothing else.
 #
-# Ten functions whose body is 'pass'. Nothing in Haard can reach a C
-# library, so the emitter writes those ten bodies -- by name, and only
+# Functions whose body is 'pass'. Nothing in Haard can reach a C
+# library, so the emitter writes those bodies -- by name, and only
 # inside this module, which is record 0030. It is meant to be deleted: when a
 # real foreign interface is decided, these become ordinary declarations of it
 # and nothing above them changes.
@@ -67,6 +67,39 @@ def __io_stdin : i8*
     pass
 
 def __io_stderr : i8*
+    pass
+
+# ---- the file system (Hadley 2026-12-18, PENDING 6.1): what is at a path,
+# what a directory holds and where the program runs. Everything else std.file
+# and std.path need is Haard above these
+
+# What is at the path: 0 nothing, 1 a file, 2 a directory, 3 something else. A
+# file's size is written to 'size', and 0 for anything else. A link is followed
+def __fs_stat : i32
+    @path : char*
+    @size : u64*
+    pass
+
+# a handle for reading the directory's names, or null when it will not open
+def __fs_open_directory : i8*
+    @path : char*
+    pass
+
+# The next name, in no order, or null after the last. '.' and '..' are never
+# given. The text is the handle's, and good until the next call
+def __fs_next_entry : char*
+    @handle : i8*
+    pass
+
+def __fs_close_directory : void
+    @handle : i8*
+    pass
+
+# where the program runs, absolute and ended by a '\0', written into the
+# buffer; false when it does not fit
+def __fs_current_directory : bool
+    @buffer : char*
+    @capacity : usize
     pass
 
 # Record 0083: stops the program with a message unless 0 <= index < length. What

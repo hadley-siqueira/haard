@@ -593,6 +593,10 @@ namespace haard {
             // bodies are a memcpy and so need <cstring> (record 0084)
             bool needs_memcpy;
 
+            // a native of the file system was written, so POSIX's headers
+            // for stat, a directory and getcwd go in
+            bool needs_file_system;
+
             // the C++ name of one of the support package's free functions
             std::string support_function(const std::string& name);
 

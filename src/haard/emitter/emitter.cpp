@@ -82,6 +82,7 @@ Emitter::Emitter() {
     needs_move_tag = false;
     needs_abort = false;
     needs_memcpy = false;
+    needs_file_system = false;
     needs_index = false;
     needs_float_fit = false;
     self = "this";
@@ -153,6 +154,7 @@ bool Emitter::emit(std::ostream& stream) {
     needs_move_tag = false;
     needs_abort = false;
     needs_memcpy = false;
+    needs_file_system = false;
     needs_index = false;
     needs_float_fit = false;
     self = "this";
@@ -245,6 +247,9 @@ bool Emitter::emit(std::ostream& stream) {
 
     out << forward << (needs_abort ? "#include <cstdlib>\n\n" : "")
         << (needs_memcpy ? "#include <cstring>\n\n" : "")
+        << (needs_file_system ? "#include <sys/stat.h>\n#include <dirent.h>\n"
+                                "#include <unistd.h>\n\n"
+                              : "")
         << (needs_move_tag ? "struct __haard_move {};\n\n" : "")
         << functions.str() << head << support_prototypes << callables.str()
         << emit_symbol_table() << arithmetic << constants.str()
@@ -2129,6 +2134,45 @@ std::string Emitter::native_body(u32 module_index, u32 node) {
     if (name == "__abort") {
         needs_abort = true;
         return "fflush(stdout); fflush(stderr); abort();";
+    }
+
+    // the file system, Hadley 2026-12-18: POSIX's, which asks the kernel what
+    // the native runtime asks it, so the three paths answer alike
+    if (name.compare(0, 5, "__fs_") == 0) {
+        needs_file_system = true;
+    }
+
+    if (name == "__fs_stat") {
+        std::string path = name_at_param(module_index, params[0]);
+        std::string size = name_at_param(module_index, params[1]);
+
+        return "struct stat found; if (stat(" + path + ", &found) != 0) { *"
+             + size + " = 0; return 0; } bool file = S_ISREG(found.st_mode); *"
+             + size + " = file ? (uint64_t) found.st_size : 0; return file ? 1"
+             + " : S_ISDIR(found.st_mode) ? 2 : 3;";
+    }
+
+    if (name == "__fs_open_directory") {
+        return "return (int8_t*) opendir(" + name_at_param(module_index, params[0])
+             + ");";
+    }
+
+    // '.' and '..' are never given
+    if (name == "__fs_next_entry") {
+        return "struct dirent* entry; while ((entry = readdir((DIR*) "
+             + name_at_param(module_index, params[0])
+             + ")) != nullptr) { char* name = entry->d_name; if (name[0] == '.'"
+               " && (name[1] == '\\0' || (name[1] == '.' && name[2] == '\\0')))"
+               " { continue; } return name; } return nullptr;";
+    }
+
+    if (name == "__fs_close_directory") {
+        return "closedir((DIR*) " + name_at_param(module_index, params[0]) + ");";
+    }
+
+    if (name == "__fs_current_directory") {
+        return "return getcwd(" + name_at_param(module_index, params[0]) + ", "
+             + name_at_param(module_index, params[1]) + ") != nullptr;";
     }
 
     return "";

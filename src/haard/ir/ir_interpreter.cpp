@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 
 using namespace haard;
 
@@ -212,6 +213,7 @@ bool IrInterpreter::prepare() {
     stdin_handle = pointer_to(allocate(1, "stdin", false), 0);
     files.clear();
     open_files.clear();
+    open_directories.clear();
 
     return true;
 }
@@ -658,10 +660,13 @@ u64 IrInterpreter::native(IrObjectId id, const std::vector<u64>& arguments) {
     // fopen's answer for a file that is not there is null
     if ((name == "__io_open_read" || name == "__io_open_write")
         && arguments.size() == 1) {
-        std::string path = text_at(arguments[0]);
+        std::string path = file_key(text_at(arguments[0]));
         bool writing = name == "__io_open_write";
 
-        if (halted || (!writing && files.count(path) == 0)) {
+        // a file is written only in '/', the one directory there is
+        if (halted || (!writing && files.count(path) == 0)
+            || (writing && (path == "/"
+                            || std::filesystem::path(path).parent_path() != "/"))) {
             return 0;
         }
 
@@ -758,6 +763,91 @@ u64 IrInterpreter::native(IrObjectId id, const std::vector<u64>& arguments) {
         return 0;
     }
 
+    if (name == "__fs_stat" && arguments.size() == 2) {
+        std::string path = file_key(text_at(arguments[0]));
+        u64 size = files.count(path) > 0 ? files[path].size() : 0;
+
+        if (halted) {
+            return 0;
+        }
+
+        store(arguments[1], program->get_types()->integer(8), size);
+
+        return files.count(path) > 0 ? 1 : path == "/" ? 2 : 0;
+    }
+
+    if (name == "__fs_open_directory" && arguments.size() == 1) {
+        if (file_key(text_at(arguments[0])) != "/" || halted) {
+            return 0;
+        }
+
+        OpenDirectory made;
+
+        made.position = 0;
+
+        for (const auto& file : files) {
+            made.names.push_back(file.first.substr(1));
+        }
+
+        u64 handle = pointer_to(allocate(1, "a directory", false), 0);
+
+        open_directories[handle] = made;
+
+        return handle;
+    }
+
+    if ((name == "__fs_next_entry" || name == "__fs_close_directory")
+        && arguments.size() == 1) {
+        std::map<u64, OpenDirectory>::iterator found =
+            open_directories.find(arguments[0]);
+
+        if (found == open_directories.end()) {
+            stop("@" + name + " of a handle that is not an open directory");
+            return 0;
+        }
+
+        if (name == "__fs_close_directory") {
+            open_directories.erase(found);
+            return 0;
+        }
+
+        OpenDirectory& directory = found->second;
+
+        if (directory.position >= directory.names.size()) {
+            return 0;
+        }
+
+        // each name a block of its own, which nothing frees, as nothing
+        // frees the handle's text in C's readdir either
+        const std::string& one = directory.names[directory.position++];
+        u32 block = allocate((u32) one.size() + 1, "a name in a directory", false);
+        u64 text = pointer_to(block, 0);
+        u8* bytes = reach(text, (u32) one.size() + 1, true);
+
+        if (bytes != nullptr) {
+            std::memcpy(bytes, one.c_str(), one.size() + 1);
+        }
+
+        return text;
+    }
+
+    if (name == "__fs_current_directory" && arguments.size() == 2) {
+        if (arguments[1] < 2) {
+            return 0;
+        }
+
+        u8* bytes = reach(arguments[0], 2, true);
+
+        if (bytes == nullptr) {
+            return 0;
+        }
+
+        bytes[0] = '/';
+        bytes[1] = 0;
+
+        return 1;
+    }
+
     // what is not written is the garbage pattern, as a slot's is
     if (name == "__alloc" && arguments.size() == 1) {
         if (arguments[0] > ((u64) 1 << 30)) {
@@ -803,6 +893,17 @@ u64 IrInterpreter::native(IrObjectId id, const std::vector<u64>& arguments) {
     stop("the native @" + name + " is not in the interpreter yet");
 
     return 0;
+}
+
+std::string IrInterpreter::file_key(const std::string& path) {
+    std::string made = (std::filesystem::path("/") / path).lexically_normal()
+                           .string();
+
+    while (made.size() > 1 && made.back() == '/') {
+        made.pop_back();
+    }
+
+    return made;
 }
 
 std::string IrInterpreter::text_at(u64 address) {

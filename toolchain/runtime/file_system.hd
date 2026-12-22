@@ -1,0 +1,102 @@
+# runtime.file_system -- the natives of std.low_io for the file system on the
+# native path (Hadley 2026-12-18, PENDING 6.1), over Linux's stat, open,
+# getdents64 and getcwd: the questions the C++ path asks POSIX, asked of the
+# kernel directly.
+import runtime.native
+import runtime.allocator
+
+# The kernel's struct stat on x86-64 is 144 bytes, with the mode a u32 at 24
+# and the size an i64 at 48. stat follows a link, as is_regular_file does
+def __fs_stat : i32
+    @path : char*
+    @size : u64*
+
+    let found : u8[144]
+
+    *size = 0
+
+    if __syscall(4, path as i64, (&found[0]) as i64, 0, 0, 0, 0) < 0:
+        return 0
+
+    let kind = *((&found[24]) as u32*) & 0xf000
+
+    if kind == 0x8000:
+        *size = *((&found[48]) as u64*)
+        return 1
+
+    if kind == 0x4000:
+        return 2
+
+    return 3
+
+# A directory being read and its buffer are one block, as a File is: what the
+# last getdents64 found, and where in it the next name is
+struct Directory:
+    descriptor : i64
+    buffer : u8*
+    position : usize
+    found : usize
+
+# O_RDONLY | O_DIRECTORY | O_CLOEXEC, so a file will not open as one
+def __fs_open_directory : Directory*
+    @path : char*
+
+    let descriptor = __syscall(2, path as i64, 0x90000, 0, 0, 0, 0)
+
+    if descriptor < 0:
+        return null
+
+    let block = __alloc(sizeof(Directory) + 4096)
+    let directory = block as Directory*
+
+    directory.descriptor = descriptor
+    directory.buffer = block + sizeof(Directory)
+    directory.position = 0
+    directory.found = 0
+
+    return directory
+
+# A linux_dirent64 is its inode (8 bytes), an offset (8), its own length (a u16
+# at 16), a type (1) and the name at 19, ended by a '\0'. The buffer is read
+# again when it is used up, and a read that finds nothing is the end
+def __fs_next_entry : char*
+    @directory : Directory*
+
+    let name : char* = null
+
+    while name == null:
+        if directory.position >= directory.found:
+            let got = __syscall(217, directory.descriptor, directory.buffer as i64, 4096, 0, 0, 0)
+
+            if got <= 0:
+                return null
+
+            directory.found = got as usize
+            directory.position = 0
+
+        let entry = directory.buffer + directory.position
+        let length = *((entry + 16) as u16*)
+        let candidate = (entry + 19) as char*
+
+        directory.position = directory.position + (length as usize)
+
+        # '.' and '..' are never given
+        if candidate[0] != '.':
+            name = candidate
+        elif candidate[1] != '\0' and (candidate[1] != '.' or candidate[2] != '\0'):
+            name = candidate
+
+    return name
+
+def __fs_close_directory : void
+    @directory : Directory*
+
+    __syscall(3, directory.descriptor, 0, 0, 0, 0, 0)
+    __free(directory as u8*)
+
+# getcwd gives the length with its '\0', or a negative error when it does not fit
+def __fs_current_directory : bool
+    @buffer : char*
+    @capacity : usize
+
+    return __syscall(79, buffer as i64, capacity as i64, 0, 0, 0, 0) > 0

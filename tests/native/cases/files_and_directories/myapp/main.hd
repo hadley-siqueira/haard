@@ -1,0 +1,97 @@
+# std.file asks the disk: what is at a path, how large a file is, what a
+# directory holds, and where the program runs. The program runs in an empty
+# directory of its own, so what it lists is what it wrote. Where it runs is
+# never printed, since it is not the same on the three paths.
+import std.file
+import std.path
+
+def write_file : void
+    @name : char*
+    @text : char*
+
+    let file = open_write(name)
+
+    file.write(text)
+    file.close()
+
+def show_list : void
+    @names : Array<String>&
+
+    print("${names.length()}:")
+
+    for name in names:
+        print(" ${name}")
+
+    println("")
+
+def main : i32
+    let here = current_directory()
+
+    println("here is absolute: ${is_absolute(here)}")
+    println("here is a directory: ${is_directory(here)}")
+    println("here is not a file: ${not is_file(here)}")
+    println("here is canonical: ${canonical(".") == here}")
+    println("here is normal: ${normalize(here) == here}")
+
+    let empty = list_directory(".")
+
+    show_list(empty)
+
+    write_file("b.hd", "hello\n")
+    write_file("a.txt", "")
+    write_file("c.hd", "xyz")
+
+    let three = list_directory(".")
+
+    show_list(three)
+
+    println("b.hd: exists ${exists("b.hd")}, file ${is_file("b.hd")}, directory ${is_directory("b.hd")}, size ${file_size("b.hd")}")
+    println("a.txt: size ${file_size("a.txt")}")
+    println("c.hd: size ${file_size("c.hd")}")
+    println("./c.hd: size ${file_size("./c.hd")}")
+    println("nothing: exists ${exists("nothing")}, file ${is_file("nothing")}, directory ${is_directory("nothing")}, size ${file_size("nothing")}")
+    println(".: directory ${is_directory(".")}, ..: directory ${is_directory("..")}")
+    println("here: exists ${exists(here)}, size ${file_size(here)}")
+
+    let by_whole = join(here, "b.hd")
+
+    println("b.hd by its whole path: file ${is_file(by_whole)}, size ${file_size(by_whole)}")
+    println("b.hd seen from its directory: ${relative_to(canonical("x/../b.hd"), here)}")
+    println("its directory is here: ${parent(canonical("b.hd")) == here}")
+
+    let none = list_directory("nothing")
+    let of_a_file = list_directory("b.hd")
+
+    show_list(none)
+    show_list(of_a_file)
+
+    # no directory 'missing', so nothing can be written in it
+    println("missing/x will not open: ${open_write("missing/x") == null}")
+    println("missing/x is not there: ${not exists("missing/x")}")
+
+    # more names than one read of a directory holds
+    let i = 0
+
+    while i < 150:
+        let name = "a_file_with_a_rather_long_name_${i + 1000}.txt"
+
+        write_file(name.text(), "")
+        i = i + 1
+
+    let many = list_directory(".")
+
+    println("${many.length()} names, from ${many[0]} to ${many[many.length() - 1]}")
+    println("the 4th is ${many[3]}, the 150th ${many[149]}")
+
+    let ordered = true
+    let j = 1
+
+    while j < many.length():
+        if not (many[j - 1] < many[j]):
+            ordered = false
+
+        j = j + 1
+
+    println("in order: ${ordered}")
+
+    return 0

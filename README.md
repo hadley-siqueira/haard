@@ -171,7 +171,7 @@ examples/shapes/
     report/     haard.pkg   lines.hd
 std/
     haard.pkg   array.hd  string.hd  list.hd  hash.hd
-                io.hd     file.hd    low_io.hd
+                io.hd     file.hd    low_io.hd   path.hd
 ```
 
 **`app/haard.pkg`** — what the program needs, and the name it will import each
@@ -644,14 +644,15 @@ class: a fixed array, with its length in its type.
 | `std.list` | `List<T>`, a doubly linked list, written `[T]` as well |
 | `std.hash` | `Hash<K, V>`, open addressed, written `{K: V}` as well, hashed by the `hash_of` overload set |
 | `std.option` | `Option<T>`, `Some(x)` or `None`, with `is_some`, `is_none`, `unwrap_or` and `map` |
-| `std.file` | `File`, `console()`, `open_read`, `open_write` — the same names as `std.io`, on a file |
-| `std.low_io` | nine functions whose bodies the compiler writes, one character at a time and a flush |
+| `std.file` | `File`, `console()`, `open_read`, `open_write` — the same names as `std.io`, on a file; and what is at a path: `exists`, `is_file`, `is_directory`, `file_size`, `list_directory`, `current_directory` |
+| `std.path` | a path as a `String`: `join`, `parent`, `file_name`, `extension`, `without_extension`, `normalize`, `relative_to`, `canonical` |
+| `std.low_io` | the functions whose bodies the compiler writes: a character at a time and a flush, and the file system's five (record 0085) |
 
 Only that last file is special, and it is meant to be deleted. Nothing in
-Haard can reach a C library yet, so the emitter fills in nine bodies — by
+Haard can reach a C library yet, so the emitter fills in their bodies — by
 name, and only inside `std.low_io` — and everything anyone actually calls is
 built on them, in the language, where it can be read and changed without
-touching the compiler. When a real foreign interface is decided, those nine
+touching the compiler. When a real foreign interface is decided, those
 become ordinary declarations of it and nothing above them changes.
 
 ### Pointers

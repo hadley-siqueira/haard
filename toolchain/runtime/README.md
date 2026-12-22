@@ -18,8 +18,9 @@ The functions of `runtime.native` are natives, as those of `std.low_io` are (rec
 0030): what the Haard half stands on in assembly, `__syscall`. `hdc --runtime <dir> --emit-asm` with no input file writes the Haard half
 alone, without `__before_main` and `__after_main`, for the tests below. Today it is
 `memory.hd`, with `__copy`; `allocator.hd`, with `__alloc` and `__free`; `files.hd`,
-with the `__io_` natives and the console; and `stops.hd`, with `__abort`, `__abort_with`,
-`__index_failed` and their messages. Its globals start zeroed and nothing gives them a
+with the `__io_` natives and the console; `file_system.hd`, with the `__fs_` natives
+(record 0085); and `stops.hd`, with `__abort`, `__abort_with`, `__index_failed` and their
+messages. Its globals start zeroed and nothing gives them a
 value before `main`: what has to be set up, the console, is set up by `__open_console`,
 which `_start` calls first.
 
@@ -41,8 +42,9 @@ start with `.Lrt` or `__`.
 ## What it gives
 
 `__io_open_read`, `__io_open_write`, `__io_read`, `__io_at_end`, `__io_write`,
-`__io_close`, `__io_flush`, `__io_stdin`, `__io_stdout`, `__io_stderr`, `__abort`, `__alloc`,
-and `__free`, as `std.low_io` and the IR name them; `__abort_with`, for a
+`__io_close`, `__io_flush`, `__io_stdin`, `__io_stdout`, `__io_stderr`, `__fs_stat`,
+`__fs_open_directory`, `__fs_next_entry`, `__fs_close_directory`, `__fs_current_directory`,
+`__abort`, `__alloc`, and `__free`, as `std.low_io` and the IR name them; `__abort_with`, for a
 message then a stop; `__index_failed`, for an index out of range; `__copy`, for a copy that
 may overlap; and `__syscall`, for the Haard half. All of it but `_start` and `__syscall`
 is Haard. A float's `//` needs nothing here: it is the IR's `ffloor` instruction, and its

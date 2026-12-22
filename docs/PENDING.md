@@ -47,7 +47,9 @@ moves*) but for `_start` and `__syscall`: the casts, the delivery (`hdc --runtim
 the files (`files.hd`, both 2026-12-15) and the stops with their messages (`stops.hd`); a
 float's `//` is the IR's `ffloor` instruction and its `**` the support package's `__pow`,
 fdlibm's in Haard, built into `hdc` and the same on all three paths (all 2026-12-18).
-Next, the bootstrap's steps 2 and 3.
+The file system the bootstrap lacked is built (record 0085, 2026-12-18): five natives,
+`std.file` asks the disk, `std.path` works on a path as text, on all three paths.
+Next, the bootstrap's steps 2 and 3: `bootstrap/`'s module finder over `std.path`.
 The other choice is a round of the small bugs of section 1.
 
 ## 1. Bugs and gaps: the front end and the C++ path
@@ -195,10 +197,11 @@ The other choice is a round of the small bugs of section 1.
 
 ## 6. The bootstrap (`bootstrap/`, hdc in Haard)
 
-1. **A file system**: listing a directory, canonicalising a path, file size
-   and the rest `std::filesystem` gives the C++ compiler (62 uses). The one
-   thing left of the five measured on 2026-09-08.
-   `docs/design/notes/bootstrapping-haard-in-haard.md`.
+1. **A symbolic link is not resolved** by `std.path.canonical` (record 0085): two paths
+   to one file through a link are two modules, where `hdc` in C++, with
+   `weakly_canonical`, sees one. Resolving one needs a native for `readlink`.
+2. **`__fs_next_entry` reads no type from the directory**: `std.file` asks `__fs_stat`
+   of each name a caller wants to know about, one system call a name.
 
 ## 7. The agenda (`docs/design/README.md`)
 

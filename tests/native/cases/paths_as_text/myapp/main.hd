@@ -1,0 +1,76 @@
+# std.path: a path is a String, and these ask nothing of the disk. Each line
+# shows what was given and what came back, between brackets so that an empty
+# answer shows.
+import std.path
+
+def show : void
+    @what : char*
+    @given : char*
+    @made : String&
+
+    println("${what}(${given}) = [${made}]")
+
+def show : void
+    @what : char*
+    @given : char*
+    @other : char*
+    @made : String&
+
+    println("${what}(${given}, ${other}) = [${made}]")
+
+def main : i32
+    show("join", "a", "b", join("a", "b"))
+    show("join", "a/", "b", join("a/", "b"))
+    show("join", "", "b", join("", "b"))
+    show("join", "a", "/b", join("a", "/b"))
+    show("join", "a", "", join("a", ""))
+    show("join", "/", "b", join("/", "b"))
+
+    show("parent", "a/b/c.hd", parent("a/b/c.hd"))
+    show("parent", "c.hd", parent("c.hd"))
+    show("parent", "/a", parent("/a"))
+    show("parent", "/", parent("/"))
+    show("parent", "a/b/", parent("a/b/"))
+    show("parent", "", parent(""))
+    show("parent", "a//b", parent("a//b"))
+
+    show("file_name", "a/b/c.hd", file_name("a/b/c.hd"))
+    show("file_name", "c.hd", file_name("c.hd"))
+    show("file_name", "a/b/", file_name("a/b/"))
+    show("file_name", "/", file_name("/"))
+
+    show("extension", "a/b/c.hd", extension("a/b/c.hd"))
+    show("extension", "c", extension("c"))
+    show("extension", ".hidden", extension(".hidden"))
+    show("extension", "a.b/c", extension("a.b/c"))
+    show("extension", "c.tar.gz", extension("c.tar.gz"))
+    show("extension", "c.", extension("c."))
+    show("extension", "a/..", extension("a/.."))
+
+    show("without_extension", "a/b/c.hd", without_extension("a/b/c.hd"))
+    show("without_extension", "a.b/c", without_extension("a.b/c"))
+    show("without_extension", ".hidden", without_extension(".hidden"))
+
+    println("is_absolute(/a) = ${is_absolute("/a")}")
+    println("is_absolute(a/b) = ${is_absolute("a/b")}")
+    println("is_absolute() = ${is_absolute("")}")
+
+    show("normalize", "a/./b/../c", normalize("a/./b/../c"))
+    show("normalize", "/a/../..", normalize("/a/../.."))
+    show("normalize", "../a/../../b", normalize("../a/../../b"))
+    show("normalize", "a/..", normalize("a/.."))
+    show("normalize", "", normalize(""))
+    show("normalize", "a//b/", normalize("a//b/"))
+    show("normalize", "/", normalize("/"))
+    show("normalize", "./", normalize("./"))
+    show("normalize", "//a/./b", normalize("//a/./b"))
+
+    show("relative_to", "/a/b/c.hd", "/a", relative_to("/a/b/c.hd", "/a"))
+    show("relative_to", "/a/b", "/a/c/d", relative_to("/a/b", "/a/c/d"))
+    show("relative_to", "/a", "/a", relative_to("/a", "/a"))
+    show("relative_to", "x/y", "x", relative_to("x/y", "x"))
+    show("relative_to", "/a/bc", "/a/b", relative_to("/a/bc", "/a/b"))
+    show("relative_to", "/", "/a/b", relative_to("/", "/a/b"))
+    show("relative_to", "/a/b/", "/a/./", relative_to("/a/b/", "/a/./"))
+
+    return 0
