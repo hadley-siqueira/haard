@@ -1,0 +1,33 @@
+<unnamed>:
+    Name  Name
+    twice  Name& -> i32
+    nothing_after  Name& -> void
+    wrong  void
+    size  i32
+    init  i32 -> void
+    operator==  Name& -> bool
+    from  i32
+    other  Name&
+    n  Name&
+    __sw0  Name&
+      <none>
+    n  Name&
+    __sw1  Name&
+      <none>
+  24 types interned
+diagnostics:
+error: this switch already has a 'default'
+  --> main.hd:26:9
+   |
+26 |         default:
+   |         ^^^^^^^
+error: this case has no block, and there is no case after it to share one with
+  --> main.hd:36:9
+   |
+36 |         case Name(2):
+   |         ^^^^
+error: expected bool, found an integer literal
+  --> main.hd:39:19
+   |
+39 |     switch true + 1:
+   |                   ^

@@ -1,0 +1,72 @@
+# What a generic's 'T' has is known in its clones and not in it, so a switch is
+# taken apart in each of them: the one made while a binding is inferred, the
+# one a 'return' makes after that, and the one of a method
+class Name:
+    size : i32
+
+    def init : void
+        @from : i32
+
+        size = from
+
+    def operator== : bool
+        @other : Name&
+
+        return size == other.size
+
+class Dog:
+    def get : Name
+        return Name(4)
+
+class Cat:
+    def get : i32
+        return 7
+
+class Asker:
+    def ask<T> : i32
+        @one : T&
+
+        switch one.get():
+            case Name(4):
+                return 100
+
+            default:
+                return 0
+
+def ask<T> : i32
+    @one : T&
+
+    let r = 0
+
+    switch one.get():
+        case Name(4):
+            r = 10
+
+        default:
+            r = 0
+
+    return r
+
+def count<T> : i32
+    @one : T&
+
+    switch one.get():
+        case 7:
+            return 1
+
+        default:
+            return 0
+
+def later : i32
+    @dog : Dog&
+    @asker : Asker&
+
+    return ask<Dog>(dog) + asker.ask<Dog>(dog)
+
+def main : i32
+    let dog : Dog
+    let cat : Cat
+    let asker : Asker
+    let sum = count(cat)
+
+    return sum + later(dog, asker)

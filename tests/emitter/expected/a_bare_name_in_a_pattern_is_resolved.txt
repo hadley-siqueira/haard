@@ -341,9 +341,9 @@ int32_t h0_55_first_or(h_tup_t2n0c51b6 h0_57_t) {
             switch (h0_57_t.e0.tag) {
                 case 1:
                 {
-                    int32_t &h0_59_fallback = h0_57_t.e1;
+                    int32_t &h0_60_fallback = h0_57_t.e1;
                     {
-                        return h0_59_fallback;
+                        return h0_60_fallback;
                     }
                     break;
                 }
@@ -360,10 +360,10 @@ int32_t h0_55_first_or(h_tup_t2n0c51b6 h0_57_t) {
                 switch (__sw2.tag) {
                     case 0:
                     {
-                        int32_t &h0_60_v = __sw2.h0_53_Just._0;
+                        int32_t &h0_61_v = __sw2.h0_53_Just._0;
                         h0_58___m4 = true;
                         {
-                            return h0_60_v;
+                            return h0_61_v;
                         }
                         break;
                     }

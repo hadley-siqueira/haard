@@ -3,6 +3,8 @@
 
 #include <haard/name_resolver/name_resolver.h>
 #include <map>
+#include <set>
+#include <utility>
 
 namespace haard {
     // 'let' is not required: an assignment to a bare name that nothing in view
@@ -37,7 +39,8 @@ namespace haard {
             // TypeCollector says so: record 0002's instantiation appends a
             // cloned declaration with a body of its own, and the body of a
             // clone declares names like any other. So the caller goes round
-            // again until a round has nothing left to walk
+            // again until a round has nothing left to walk -- and the pass
+            // that infers asks again for the clones it makes
             bool declare(u32 module);
 
         private:
@@ -62,10 +65,17 @@ namespace haard {
             // for the same reason: one description of the scope shape
             std::map<u32, u32> scope_of;
 
-            // how many of a module's declarations have been walked. A
-            // declaration is a child of the root and never deeper, and a
-            // clone is appended and never inserted, so a count is a watermark
-            std::map<u32, u32> walked;
+            // per scope, the last symbol declared before the statement being
+            // walked, which is where the next name goes
+            std::map<u32, u32> last;
+
+            // the declarations and the members walked, by module and node: a
+            // generic method's clone is a member of a class walked before it
+            std::set<std::pair<u32, u32>> walked;
+
+            // how many scopes a module had by the last walk of it. A clone
+            // opens one, so the same number is nothing new
+            std::map<u32, u32> seen;
     };
 }
 

@@ -42,6 +42,15 @@ void Logger::set_source_file(SourceFile* source_file) {
 }
 
 void Logger::error(u32 offset, u32 length, const std::string& message) {
+    // one mistake is said once: an expression is typed by more than one phase,
+    // and the body of a generic by each of its clones
+    for (const Log& log : logs) {
+        if (log.get_kind() == LOG_ERROR && log.get_offset() == offset
+            && log.get_length() == length && log.get_message() == message) {
+            return;
+        }
+    }
+
     logs.push_back(Log(LOG_ERROR, offset, length, message));
 }
 

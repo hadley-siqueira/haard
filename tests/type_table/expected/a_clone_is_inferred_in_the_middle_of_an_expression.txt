@@ -11,8 +11,8 @@ lib.generic:
     twice  bool -> bool
     T  T
     x  T
-    y  T
-    z  T
+    y  <none>
+    z  <none>
     left  i32
     init  i32 -> void
     iterator  lib.generic.Count*
@@ -21,7 +21,7 @@ lib.generic:
     from  i32
     T  T
     x  T
-    last  T
+    last  <none>
       <none>
     T  i32
     x  i32

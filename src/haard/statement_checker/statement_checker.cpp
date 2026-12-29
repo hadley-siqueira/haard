@@ -211,7 +211,11 @@ void StatementChecker::walk(u32 node, u32 scope, u32 result) {
 
     // record 0002 again: what is inside a generic that nothing instantiated
     // is not a program. Its clone is checked, with every parameter bound
-    if (is_an_unbound_generic(node)) {
+    AstQuery unbound;
+
+    unbound.set_module(module);
+
+    if (unbound.is_an_unbound_generic(node)) {
         return;
     }
 
@@ -1507,32 +1511,6 @@ u32 StatementChecker::result_of(u32 node) {
 
     return module->get_types()->get_argument(entry->first_argument +
                                              entry->argument_count - 1);
-}
-
-bool StatementChecker::is_an_unbound_generic(u32 node) {
-    Module* module = compilation->get_module(index);
-    AstQuery query;
-
-    query.set_module(module);
-
-    SymbolTable* table = module->get_symbols();
-
-    for (u32 parameter : query.get_generic_parameters(node)) {
-        u32 candidate = table->candidate_of(parameter);
-
-        if (candidate == 0) {
-            continue;
-        }
-
-        u32 type = table->get_candidate(candidate)->type;
-
-        if (type == INVALID_TYPE
-            || module->get_types()->get_type(type)->kind == TYPE_GENERIC) {
-            return true;
-        }
-    }
-
-    return false;
 }
 
 void StatementChecker::report(u32 node, const std::string& message) {

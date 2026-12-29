@@ -103,6 +103,12 @@ namespace haard {
             // symbol, which is the same one for every overload
             u32 declare(u32 scope, u32 name, SymbolKind kind, u32 ast_node);
 
+            // puts a symbol of this scope right after another one of it, or
+            // first when that is 0. A name an assignment declares is found
+            // after every 'let' of its scope was, and a scope enumerates in
+            // the order the source declares
+            void move_after(u32 scope, u32 symbol, u32 before);
+
             // the symbol for this name in this scope alone, 0 when the scope
             // does not declare it. Walking outward is the resolver's job:
             // record 0012 makes the enclosing scopes contribute to one

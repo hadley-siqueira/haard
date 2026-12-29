@@ -93,6 +93,15 @@ namespace haard {
             // points at
             std::vector<u32> get_generic_parameters(u32 declaration);
 
+            // whether this declares a generic nothing bound the parameters
+            // of, which is not a program yet (record 0002): the phases that
+            // read bodies read its clones. False for any node with no
+            // parameters. The one question here that needs the type phase
+            bool is_an_unbound_generic(u32 declaration);
+
+            // the same of what holds this scope, however far out
+            bool is_in_an_unbound_generic(u32 scope);
+
             // the type node a declaration writes, 0 when it writes none. A
             // field, a parameter and a binding hang it on an AST_BINDING_TYPE
             // and a function on an AST_FUNCTION_RETURN_TYPE, and both wrap the

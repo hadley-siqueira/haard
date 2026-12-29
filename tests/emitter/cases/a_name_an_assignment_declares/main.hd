@@ -1,0 +1,42 @@
+# 'n = 1' declares n where it is written: a 'let' below it reads its type, and
+# in a generic every clone declares its own. A field of the base is still in view
+class Base:
+    total : i32
+
+class Counter(Base):
+    def keep<T> : T
+        @x : T
+
+        total = 100
+        kept = x
+
+        return kept
+
+def twice<T> : T
+    @x : T
+
+    n = x
+
+    for i in 0..0:
+        m = n + n
+        n = m
+
+    let given = n
+
+    return given
+
+def later : u8
+    return twice<u8>(4)
+
+def main : i32
+    let counter : Counter
+
+    n = 5
+
+    let m = n
+    let sum = twice(m) + counter.keep(1)
+
+    if later() == 8:
+        sum += counter.total
+
+    return sum

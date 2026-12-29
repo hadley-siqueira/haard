@@ -91,3 +91,21 @@ a base's name is untouched: that is an override, and record 0020 decides it.
 Whether a **local** may shadow an inherited field — `let n = 1` inside a method
 of `Derived` — is not this record's. It is written, so it is not the mistake
 that this record is about, and today it shadows.
+
+## Amended 2026-12-22: where the source declares it, and in every clone
+
+Two ways this did not hold, both found while the passes over `for x in` and
+`switch` were written in Haard:
+
+- **`n = 4` and then `let y = n`** left `y` with no type. A name an assignment
+  declares was put at the end of its scope, after every `let`, and a scope is
+  typed in order. It goes where the source writes it now
+  (`SymbolTable::move_after`).
+- **A clone made while inferring declared none.** `f(3)`, with an `n = x`
+  inside a generic `f`, was *cannot find 'n' in this scope*: the names were
+  declared between the rounds of the first pass, and the clone is made in the
+  second. `TypeCollector::walk` asks the `ImplicitCollector` itself then, and a
+  generic method's clone, which is a member and not a declaration of the root,
+  is walked too.
+
+Case `tests/emitter/cases/a_name_an_assignment_declares`.

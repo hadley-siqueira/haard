@@ -107,18 +107,3 @@ error: this instantiation nests more than 16 deep
   |
 5 |     next : Grow<Grow<T>*>*
   |            ^^^^
-error: this instantiation nests more than 16 deep
- --> main.hd:5:12
-  |
-5 |     next : Grow<Grow<T>*>*
-  |            ^^^^
-error: this instantiation nests more than 16 deep
- --> main.hd:5:12
-  |
-5 |     next : Grow<Grow<T>*>*
-  |            ^^^^
-error: this instantiation nests more than 16 deep
- --> main.hd:5:12
-  |
-5 |     next : Grow<Grow<T>*>*
-  |            ^^^^

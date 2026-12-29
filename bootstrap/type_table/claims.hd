@@ -1,0 +1,25 @@
+# hdc.type_table.claims -- what was looked at once and is not looked at again,
+# by module and node: a node means nothing outside its own tree.
+#
+# The std::set of pairs the C++ passes keep, each its own.
+class Claims:
+    by_module : Array<Hash<i32, bool>*>
+
+    def destroy : void
+        for one in by_module:
+            delete one
+
+    # true the first time a node is asked about, and never again
+    def claim : bool
+        @index : i32
+        @node : i32
+
+        while by_module.length() <= index:
+            by_module.add(new Hash<i32, bool>())
+
+        if by_module[index]->has(node):
+            return false
+
+        by_module[index]->add(node, true)
+
+        return true

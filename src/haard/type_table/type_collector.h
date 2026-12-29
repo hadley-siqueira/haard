@@ -3,6 +3,7 @@
 
 #include <haard/sugar/for_each_lowerer.h>
 #include <haard/ast/ast_builder.h>
+#include <haard/symbol_table/implicit_collector.h>
 #include <haard/type_table/expression_typer.h>
 #include <map>
 #include <set>
@@ -30,6 +31,12 @@ namespace haard {
     // converted.
     class TypeCollector {
         public:
+            // The names this module declares by assigning to them, in what
+            // nobody has asked about yet (record 0027). It is asked between
+            // the rounds of 'collect', once every base is there; 'infer' asks
+            // it itself, for the clones inferring makes
+            bool declare(u32 module);
+
             // Type whatever this module has grown that nobody has typed yet,
             // now rather than on the next sweep.
             //
@@ -213,6 +220,7 @@ namespace haard {
             TypeBuilder builder;
             ExpressionTyper typer;
             Coercion coercion;
+            ImplicitCollector implicit;
 
             // Record 0040, and it runs from here rather than from a phase of
             // its own in Compilation::build for one reason: the ORDER. A

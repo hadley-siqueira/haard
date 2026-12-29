@@ -45,8 +45,9 @@ namespace haard {
             void set_collector(TypeCollector* collector);
 
             // takes apart every switch of this module that cannot be one in
-            // C++, and says whether it took any -- the caller types what was
-            // written afterwards
+            // C++, and says whether it looked at any for the first time: what
+            // it wrote is typed afterwards, and typing a subject may have
+            // made a clone with a switch of its own
             bool lower(u32 index);
 
         private:
@@ -54,14 +55,20 @@ namespace haard {
 
             // whether this subject is one C++ can switch over: an enum, an
             // integer or a char. A bool is not one, and neither is a float,
-            // and neither is any class
+            // a symbol or any class
             bool switchable(u32 given);
 
             void rewrite(u32 node, u32 scope, u32 given);
 
             // '__sw0 == <pattern>', joined by 'or' when several cases share a
             // block
-            u32 condition_of(u32 name, u32 one_case, u32 from, u32 to);
+            u32 condition_of(u32 name, u32 from, u32 to);
+
+            // what the checker says of a switch that stays one, asked here
+            // because no switch reaches it
+            void check_the_cases(const std::vector<u32>& cases);
+            u32 block_of(u32 one_case);
+            void report(u32 node, const std::string& message);
 
             u32 make_local(u32 scope, u32 name, u32 subject, u32 type);
 

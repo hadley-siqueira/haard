@@ -140,13 +140,6 @@ namespace haard {
                                     const std::vector<u32>& statements);
             void prepend(u32 block, u32 statement);
 
-            // What is inside a generic nobody instantiated is not a program
-            // yet (record 0002), and its sequence has no type worth asking
-            // about: 'T' is a type parameter. The clone is where this runs,
-            // with every parameter bound -- which is the same rule the
-            // statement checker and the emitter already follow
-            bool inside_an_unbound_generic(u32 scope);
-
             void report(u32 node, const std::string& message);
 
             AstNodeKind kind_of(u32 node);

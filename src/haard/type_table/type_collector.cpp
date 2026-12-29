@@ -14,6 +14,7 @@ void TypeCollector::set_compilation(Compilation* compilation) {
     builder.set_compilation(compilation);
     typer.set_compilation(compilation);
     coercion.set_compilation(compilation);
+    implicit.set_compilation(compilation);
 
     lowerer.set_compilation(compilation);
 
@@ -38,6 +39,10 @@ void TypeCollector::enter(u32 index, Module* module) {
 
 bool TypeCollector::collect(u32 index) {
     return walk(index, false);
+}
+
+bool TypeCollector::declare(u32 index) {
+    return implicit.declare(index);
 }
 
 bool TypeCollector::infer(u32 index) {
@@ -219,8 +224,17 @@ bool TypeCollector::walk(u32 index, bool given) {
     std::map<u32, u32>& mark = given ? inferred : collected;
     u32 done = mark.count(index) > 0 ? mark[index] : 0;
     u32 first = collected.count(index) > 0 ? collected[index] : 0;
+
+    // a clone made since the first pass ended declares names like any other
+    if (given) {
+        implicit.declare(index);
+    }
+
     u32 count = table->get_candidate_count();
     bool worked = false;
+    AstQuery query;
+
+    query.set_module(module);
 
     walking.insert(index);
 
@@ -248,6 +262,10 @@ bool TypeCollector::walk(u32 index, bool given) {
             if (closure_around(index, scope) != 0) {
                 continue;
             }
+
+            // asked at the first candidate of the scope that is new
+            bool asked = false;
+            bool unbound = false;
 
             for (u32 symbol = table->get_scope(scope)->symbols; symbol != 0;
                  symbol = table->get_symbol(symbol)->sibling_or_next) {
@@ -288,8 +306,18 @@ bool TypeCollector::walk(u32 index, bool given) {
                         // and a diagnostic must not come out twice
                         require_default_construction(candidate);
                     } else {
-                        table->set_candidate_type(
-                            candidate, type_of(candidate, scope, true));
+                        if (!asked) {
+                            asked = true;
+                            unbound = query.is_in_an_unbound_generic(scope);
+                        }
+
+                        // What is inside a generic nobody instantiated is not
+                        // a program yet (record 0002): 'x.name()' on an 'x :
+                        // T' has a type in each clone and none here
+                        if (!unbound) {
+                            table->set_candidate_type(
+                                candidate, type_of(candidate, scope, true));
+                        }
                     }
 
                     worked = true;
@@ -298,6 +326,11 @@ bool TypeCollector::walk(u32 index, bool given) {
         }
 
         done = count;
+
+        if (given) {
+            implicit.declare(index);
+        }
+
         count = table->get_candidate_count();
     }
 

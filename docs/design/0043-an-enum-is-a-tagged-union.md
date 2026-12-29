@@ -389,3 +389,18 @@ others were typed by the pass that reads what a declaration wrote, which wrote
 nothing over the reference, and so each held a **copy**. A `case` that changed
 the subject was not seen by the tests after it. The type a lowering gave is
 kept now. Case `tests/emitter/cases/every_switch_refers_to_its_subject`.
+
+## Amended 2026-12-22: a switch taken apart is read like one that is not
+
+Over a class or a String, where the `switch` becomes a chain of `if`s:
+
+- **a `default` alone, or before a `case`**, was an `else` with no `if` and did
+  not compile. It is what is left when no case matched, wherever it is written:
+  the `else` is written last, and with no case at all it is the block itself;
+- **two `default`s** and **a last `case` with no block** were not reported, and
+  are, in the words the statement checker has for the others;
+- **a `switch` over a `symbol`** was refused, *a case over symbol is a written
+  value*: it was left to be a C++ one, which it cannot be. It is a chain.
+
+Cases `tests/emitter/cases/a_switch_over_what_is_only_compared`, `tests/emitter/cases/the_default_is_what_is_left` and
+`tests/type_table/cases/a_switch_taken_apart_is_still_checked`.

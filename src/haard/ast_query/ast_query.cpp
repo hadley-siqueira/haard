@@ -189,6 +189,39 @@ std::vector<u32> AstQuery::get_generic_parameters(u32 declaration) {
     return parameters;
 }
 
+bool AstQuery::is_an_unbound_generic(u32 declaration) {
+    SymbolTable* table = module->get_symbols();
+
+    for (u32 parameter : get_generic_parameters(declaration)) {
+        u32 candidate = table->candidate_of(parameter);
+
+        if (candidate == 0) {
+            continue;
+        }
+
+        u32 type = table->get_candidate(candidate)->type;
+
+        if (type == INVALID_TYPE
+            || module->get_types()->get_type(type)->kind == TYPE_GENERIC) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool AstQuery::is_in_an_unbound_generic(u32 scope) {
+    SymbolTable* table = module->get_symbols();
+
+    for (u32 at = scope; at != 0; at = table->get_scope(at)->parent) {
+        if (is_an_unbound_generic(table->get_scope(at)->owner)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 u32 AstQuery::get_written_type(u32 declaration) {
     u32 wrapper = find_child(declaration, AST_BINDING_TYPE);
 

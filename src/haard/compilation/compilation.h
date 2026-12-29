@@ -14,6 +14,7 @@ namespace haard {
     // no module: the support package of a compilation that only parsed
     const u32 INVALID_MODULE = 0xffffffff;
 
+    class SwitchLowerer;
     class TypeCollector;
     // Every module of one program, and the loop that finds them.
     //
@@ -147,6 +148,11 @@ namespace haard {
             // loop had not reached yet when it passed over it
             void collect_types();
 
+            // the second half of it: what each binding was given, and every
+            // 'for x in' and 'switch' that has to be taken apart. Asked again
+            // for the clones the checks make (record 0054)
+            void infer_types();
+
             // a third walk, after the first has finished, because a use in
             // the entry file may name a symbol of a module the loop had not
             // reached yet when it passed over it
@@ -177,6 +183,9 @@ namespace haard {
             // instantiates now (a call may carry type arguments), so it needs
             // this one and not one of its own
             std::unique_ptr<TypeCollector> collector;
+
+            // and the one SwitchLowerer, which keeps what it looked at
+            std::unique_ptr<SwitchLowerer> switches;
 
             ModuleFinder finder;
             AstQuery query;

@@ -64,6 +64,20 @@ u32 SymbolTable::declare(u32 scope, u32 name, SymbolKind kind, u32 ast_node) {
     return symbol;
 }
 
+void SymbolTable::move_after(u32 scope, u32 symbol, u32 before) {
+    u32* link = &scopes[scope].symbols;
+
+    while (*link != symbol) {
+        link = &symbols[*link].sibling_or_next;
+    }
+
+    *link = symbols[symbol].sibling_or_next;
+    link = before == 0 ? &scopes[scope].symbols
+                       : &symbols[before].sibling_or_next;
+    symbols[symbol].sibling_or_next = *link;
+    *link = symbol;
+}
+
 u32 SymbolTable::find(u32 scope, u32 name) {
     // interning makes this a u32 comparison that never touches a byte, which
     // is the whole reason Symbol carries a name index and not a string

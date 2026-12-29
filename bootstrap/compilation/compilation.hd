@@ -15,7 +15,6 @@ import hdc.manifest.package_loader
 import hdc.string_table.string_table
 import hdc.sugar.sugar_lowerer
 import hdc.symbol_table.symbol_collector
-import hdc.symbol_table.implicit_collector
 import hdc.type_table.type_collector
 
 class Compilation:
@@ -304,11 +303,9 @@ class Compilation:
     # come after the types of the round, since a base's field is a name in view
     def collect_types : void
         let collector : TypeCollector
-        let implicit : ImplicitCollector
         let grew = true
 
         collector.set_compilation(this)
-        implicit.names.compilation = this
 
         while grew:
             grew = false
@@ -324,7 +321,7 @@ class Compilation:
             i = 0
 
             while i < modules.length():
-                if modules[i]->parsed and implicit.declare(i):
+                if modules[i]->parsed and collector.declare(i):
                     grew = true
 
                 i += 1

@@ -20,7 +20,6 @@
 
 #define private public
 #include <haard/compilation/compilation.h>
-#include <haard/symbol_table/implicit_collector.h>
 #include <haard/type_table/type_collector.h>
 #undef private
 
@@ -137,7 +136,6 @@ static void print_coercions(Compilation& program, TypeCollector& types,
 static void show(const std::string& table, const std::string& entry) {
     Compilation program;
     TypeCollector types;
-    ImplicitCollector implicit;
     bool found = true;
 
     std::cout << "=== " << entry << '\n';
@@ -172,7 +170,6 @@ static void show(const std::string& table, const std::string& entry) {
     }
 
     types.set_compilation(&program);
-    implicit.set_compilation(&program);
 
     for (bool grew = true; grew;) {
         grew = false;
@@ -185,7 +182,7 @@ static void show(const std::string& table, const std::string& entry) {
 
         for (u32 i = 0; i < program.modules.size(); i++) {
             if (program.modules[i]->is_parsed()) {
-                grew = implicit.declare(i) || grew;
+                grew = types.declare(i) || grew;
             }
         }
     }

@@ -60,10 +60,6 @@ u32 ForEachLowerer::lower_here(u32 scope, u32 for_each, u32& written) {
 
     seen.insert(std::make_pair(index, for_each));
 
-    if (inside_an_unbound_generic(scope)) {
-        return 0;
-    }
-
     like = token_of(for_each);
 
     u32 head = child_of(for_each, AST_FOR_HEAD);
@@ -657,35 +653,6 @@ void ForEachLowerer::prepend(u32 block, u32 statement) {
 
     ast->get_node(statement)->set_sibling(ast->get_node(block)->get_children());
     ast->get_node(block)->set_children(statement);
-}
-
-bool ForEachLowerer::inside_an_unbound_generic(u32 scope) {
-    SymbolTable* table = module->get_symbols();
-
-    for (u32 at = scope; at != 0; at = table->get_scope(at)->parent) {
-        u32 owner = table->get_scope(at)->owner;
-
-        if (owner == 0) {
-            continue;
-        }
-
-        for (u32 parameter : query.get_generic_parameters(owner)) {
-            u32 candidate = table->candidate_of(parameter);
-
-            if (candidate == 0) {
-                continue;
-            }
-
-            u32 type = table->get_candidate(candidate)->type;
-
-            if (type == INVALID_TYPE
-                || module->get_types()->get_type(type)->kind == TYPE_GENERIC) {
-                return true;
-            }
-        }
-    }
-
-    return false;
 }
 
 void ForEachLowerer::report(u32 node, const std::string& message) {

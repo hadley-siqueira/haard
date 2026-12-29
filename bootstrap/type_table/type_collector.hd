@@ -11,7 +11,9 @@ import hdc.ast_query.ast_query
 import hdc.compilation.compilation
 import hdc.module.module
 import hdc.name_resolver.name_resolver
+import hdc.symbol_table.implicit_collector
 import hdc.symbol_table.symbol_table
+import hdc.type_table.claims
 import hdc.type_table.coercion
 import hdc.type_table.expression_typer
 import hdc.type_table.type_builder
@@ -24,6 +26,7 @@ class TypeCollector:
     coercion : Coercion
     namer : TypeNamer
     typer : ExpressionTyper
+    implicit : ImplicitCollector
 
     # per module, the first candidate each pass has not seen, and whether a
     # walk of it is under way
@@ -36,14 +39,10 @@ class TypeCollector:
 
     # the closures already typed, by module, since both an inferred binding and
     # the statement around it reach the same one
-    closures : Array<Hash<i32, bool>*>
+    closures : Claims
 
     def init : void
         compilation = null
-
-    def destroy : void
-        for one in closures:
-            delete one
 
     def set_compilation : void
         @program : Compilation*
@@ -55,6 +54,7 @@ class TypeCollector:
         namer.compilation = program
         typer.set_compilation(program)
         typer.set_collector(this)
+        implicit.names.compilation = program
 
     # Whether there was anything new. The list grows while it is walked --
     # building a type may clone a generic, with scopes and candidates of its
@@ -64,6 +64,14 @@ class TypeCollector:
         @index : i32
 
         return walk(index, false)
+
+    # The names the module declares by assigning to them (record 0027), asked
+    # between the rounds of 'collect', once every base is there. 'infer' asks
+    # it itself, for the clones it makes
+    def declare : bool
+        @index : i32
+
+        return implicit.declare(index)
 
     def infer : bool
         @index : i32
@@ -77,7 +85,6 @@ class TypeCollector:
         let table = &compilation->modules[index]->symbols
         let done = 0
         let first = 0
-        let count = table->candidates.length()
         let worked = false
         let held = typer.index
 
@@ -92,6 +99,11 @@ class TypeCollector:
         walking.add(index, true)
         typer.set_module(index)
 
+        if given:
+            declare(index)
+
+        let count = table->candidates.length()
+
         while done < count:
             let scope = table->get_module_scope()
 
@@ -103,6 +115,10 @@ class TypeCollector:
                 scope += 1
 
             done = count
+
+            if given:
+                declare(index)
+
             count = table->candidates.length()
 
         if given:
@@ -128,6 +144,7 @@ class TypeCollector:
         let table = &compilation->modules[index]->symbols
         let name_at = table->scopes[scope].symbols
         let worked = false
+        let unbound = false
 
         while name_at != 0:
             let candidate = table->symbols[name_at].candidates
@@ -137,7 +154,15 @@ class TypeCollector:
                     if not given or candidate >= first:
                         written_pass(index, candidate, scope)
 
-                    if given:
+                    # asked at the first new one of the scope
+                    if given and not worked:
+                        unbound = typer.query.is_in_an_unbound_generic(scope)
+
+                    # what is inside a generic nobody instantiated is not a
+                    # program yet, and has a type in each clone (record 0002)
+                    if given and unbound:
+                        pass
+                    elif given:
                         let type = given_type_of(index, candidate, scope)
 
                         table->candidates[candidate].type = type
@@ -270,15 +295,7 @@ class TypeCollector:
         @index : i32
         @closure : i32
 
-        while closures.length() <= index:
-            closures.add(new Hash<i32, bool>())
-
-        if closures[index]->has(closure):
-            return false
-
-        closures[index]->add(closure, true)
-
-        return true
+        return closures.claim(index, closure)
 
     # Every local of a closure, both passes, now that its parameters have
     # types. Typing one may declare another, so it goes round until none is new
@@ -437,9 +454,19 @@ class TypeCollector:
 
         let type = written_or_inferred(index, found.ast_node, scope, found.type, refers)
 
-        # what the sugar bound to an element refers to it, and 'v += 1' writes
-        # the container
-        if refers and type != INVALID_TYPE and not holder->types.is_a(type, TypeKind.Reference) and typer.is_place(query.get_binding_expression(found.ast_node)):
+        if refers:
+            return referring(holder, query.get_binding_expression(found.ast_node), type)
+
+        return type
+
+    # what a loop or a pattern binds to an element refers to it, and 'v += 1'
+    # writes the container
+    def referring : i32
+        @holder : Module*
+        @expression : i32
+        @type : i32
+
+        if type != INVALID_TYPE and not holder->types.is_a(type, TypeKind.Reference) and typer.is_place(expression):
             return holder->types.reference(type)
 
         return type

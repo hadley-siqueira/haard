@@ -1,0 +1,67 @@
+# A 'default' runs when no case matched, wherever it is written: alone, first,
+# or in the middle, in a switch taken apart into ifs as in one that is not
+class Name:
+    size : i32
+
+    def init : void
+        @from : i32
+
+        size = from
+
+    def operator== : bool
+        @other : Name&
+
+        return size == other.size
+
+def alone : i32
+    @n : Name&
+
+    let r = 0
+
+    switch n:
+        default:
+            r = 1
+
+    return r
+
+def first : i32
+    @n : Name&
+
+    switch n:
+        default:
+            return 1
+
+        case Name(2):
+            return 2
+
+        case Name(3):
+        case Name(4):
+            return 3
+
+def middle : i32
+    @n : Name&
+
+    switch n:
+        case Name(2):
+            return 2
+
+        case Name(9):
+        default:
+            return 1
+
+        case Name(4):
+            return 3
+
+def main : i32
+    let two = Name(2)
+    let four = Name(4)
+    let nine = Name(9)
+    let sum = alone(two)
+
+    if first(two) == 2 and first(four) == 3 and first(nine) == 1:
+        sum += 10
+
+    if middle(two) == 2 and middle(four) == 3 and middle(nine) == 1:
+        sum += 100
+
+    return sum

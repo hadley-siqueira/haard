@@ -5,6 +5,7 @@
 # that ask them. Every answer assumes the tree parsed clean.
 import hdc.ast.ast_node
 import hdc.module.module
+import hdc.type_table.type_table
 
 class AstQuery:
     module : Module*
@@ -175,6 +176,35 @@ class AstQuery:
         @declaration : i32
 
         return get_children(find_child(declaration, AstNodeKind.GenericParameters))
+
+    # A generic nothing bound the parameters of is not a program yet (record
+    # 0002): the phases that read bodies read its clones. These two need the
+    # type phase
+    def is_an_unbound_generic : bool
+        @declaration : i32
+
+        for parameter in get_generic_parameters(declaration):
+            let candidate = module->symbols.candidate_of(parameter)
+
+            if candidate != 0:
+                let type = module->symbols.candidates[candidate].type
+
+                if type == INVALID_TYPE or module->types.is_a(type, TypeKind.Generic):
+                    return true
+
+        return false
+
+    # the same of what holds this scope, however far out
+    def is_in_an_unbound_generic : bool
+        @scope : i32
+
+        while scope != 0:
+            if is_an_unbound_generic(module->symbols.scopes[scope].owner):
+                return true
+
+            scope = module->symbols.scopes[scope].parent
+
+        return false
 
     # The last expression of the head is the 'in', and what it binds is its
     # left side. Everything before it binds itself

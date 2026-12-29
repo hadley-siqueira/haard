@@ -9,6 +9,7 @@ import hdc.compilation.compilation
 import hdc.module.module
 import hdc.name_resolver.name_resolver
 import hdc.symbol_table.symbol_table
+import hdc.type_table.claims
 
 class ImplicitCollector:
     names : NameResolver
@@ -16,8 +17,17 @@ class ImplicitCollector:
     module : Module*
     index : i32
 
-    # per module, how many of its declarations were walked
-    walked : Hash<i32, i32>
+    # the declarations and the members walked: a generic method's clone is a
+    # member of a class walked before it
+    walked : Claims
+
+    # how many scopes a module had by the last walk of it. A clone opens one,
+    # so the same number is nothing new
+    seen : Hash<i32, i32>
+
+    # per scope, the last symbol declared before the statement being walked,
+    # which is where the next name goes
+    last : Hash<i32, i32>
 
     def init : void
         module = null
@@ -31,22 +41,28 @@ class ImplicitCollector:
         module = names.compilation->modules[where]
         query.set_module(module)
 
-        let declarations = query.get_declarations()
-        let i = 0
+        let count = module->symbols.scopes.length()
+        let worked = false
 
-        if walked.has(where):
-            i = walked[where]
-
-        if i >= declarations.length():
+        if seen.has(where) and seen[where] == count:
             return false
 
-        while i < declarations.length():
-            walk(declarations[i], module->symbols.get_module_scope())
-            i += 1
+        seen.add(where, count)
+        last = Hash<i32, i32>()
 
-        walked.add(where, i)
+        for declaration in query.get_declarations():
+            let whole = walked.claim(where, declaration)
 
-        return true
+            if whole:
+                walk(declaration, module->symbols.get_module_scope())
+                worked = true
+
+            for member in query.get_members(declaration):
+                if walked.claim(where, member) and not whole:
+                    walk(member, module->symbols.scope_owned_by(declaration))
+                    worked = true
+
+        return worked
 
     # in source order: the first 'n = 1' declares, and the ones after find it
     def walk : void
@@ -58,8 +74,17 @@ class ImplicitCollector:
         if opened != 0:
             scope = opened
 
-        if query.kind_of(node) == AstNodeKind.Assignment:
-            declare_target(scope, node)
+        switch query.kind_of(node):
+            case Assignment:
+                declare_target(scope, node)
+
+            case LetDeclaration:
+            case ConstDeclaration:
+                for name in query.get_binding_names(node):
+                    last.add(scope, module->symbols.find(scope, module->strings.intern(name)))
+
+            default:
+                pass
 
         for child in query.get_children(node):
             walk(child, scope)
@@ -78,4 +103,13 @@ class ImplicitCollector:
         let name = query.text_of(target)
 
         if names.resolve_in_module(index, scope, name).is_empty():
-            module->symbols.declare(scope, module->strings.intern(name), SymbolKind.Variable, assignment)
+            let made = module->symbols.declare(scope, module->strings.intern(name), SymbolKind.Variable, assignment)
+            let before = 0
+
+            if last.has(scope):
+                before = last[scope]
+
+            # where the source declares it: 'let y = n' below it is typed
+            # after it
+            module->symbols.move_after(scope, made, before)
+            last.add(scope, made)

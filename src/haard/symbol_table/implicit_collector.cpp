@@ -23,14 +23,15 @@ bool ImplicitCollector::declare(u32 index) {
     query.set_module(module);
 
     SymbolTable* table = module->get_symbols();
-    std::vector<u32> declarations = query.get_declarations();
-    u32 done = walked.count(index) > 0 ? walked[index] : 0;
+    bool worked = false;
 
-    if (done >= declarations.size()) {
+    if (seen[index] == table->get_scope_count()) {
         return false;
     }
 
+    seen[index] = table->get_scope_count();
     scope_of.clear();
+    last.clear();
 
     for (u32 scope = 1; scope < table->get_scope_count(); scope++) {
         u32 owner = table->get_scope(scope)->owner;
@@ -42,13 +43,23 @@ bool ImplicitCollector::declare(u32 index) {
 
     // declaring a name opens no scope, so the map above stays true for the
     // whole walk however many names it adds
-    for (u32 i = done; i < declarations.size(); i++) {
-        walk(declarations[i], table->get_module_scope());
+    for (u32 declaration : query.get_declarations()) {
+        bool whole = walked.insert({index, declaration}).second;
+
+        if (whole) {
+            walk(declaration, table->get_module_scope());
+            worked = true;
+        }
+
+        for (u32 member : query.get_members(declaration)) {
+            if (walked.insert({index, member}).second && !whole) {
+                walk(member, scope_of[declaration]);
+                worked = true;
+            }
+        }
     }
 
-    walked[index] = (u32) declarations.size();
-
-    return true;
+    return worked;
 }
 
 void ImplicitCollector::walk(u32 node, u32 scope) {
@@ -64,8 +75,22 @@ void ImplicitCollector::walk(u32 node, u32 scope) {
 
     // source order is the whole of it: the first 'n = 1' declares and every
     // one after it finds what the first left behind
-    if (module->get_ast()->get_node(node)->get_kind() == AST_ASSIGNMENT) {
+    switch (module->get_ast()->get_node(node)->get_kind()) {
+    case AST_ASSIGNMENT:
         declare_target(scope, node);
+        break;
+
+    case AST_LET_DECLARATION:
+    case AST_CONST_DECLARATION:
+        for (const std::string& name : query.get_binding_names(node)) {
+            last[scope] = module->get_symbols()->find(
+                scope, module->get_strings()->intern(name));
+        }
+
+        break;
+
+    default:
+        break;
     }
 
     for (u32 child : query.get_children(node)) {
@@ -93,6 +118,11 @@ void ImplicitCollector::declare_target(u32 scope, u32 assignment) {
     // same way a 'let' points at its binding: from the name alone there is no
     // way back to the value it was given, and that value is what the type
     // phase infers the name's type from
-    module->get_symbols()->declare(scope, module->get_strings()->intern(name),
-                                   SYMBOL_VARIABLE, assignment);
+    u32 symbol = module->get_symbols()->declare(
+        scope, module->get_strings()->intern(name), SYMBOL_VARIABLE,
+        assignment);
+
+    // where the source declares it: 'let y = n' below it is typed after it
+    module->get_symbols()->move_after(scope, symbol, last[scope]);
+    last[scope] = symbol;
 }

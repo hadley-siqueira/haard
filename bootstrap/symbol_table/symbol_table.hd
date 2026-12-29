@@ -126,6 +126,31 @@ class SymbolTable:
 
         return symbol_index
 
+    # Puts a symbol of this scope right after another of it, or first when that
+    # is 0. A name an assignment declares is found after every 'let' of its
+    # scope was, and a scope enumerates in the order the source declares
+    def move_after : void
+        @scope : i32
+        @moved : i32
+        @before : i32
+
+        let at = scopes[scope].symbols
+
+        if at == moved:
+            scopes[scope].symbols = symbols[moved].next
+        else:
+            while symbols[at].next != moved:
+                at = symbols[at].next
+
+            symbols[at].next = symbols[moved].next
+
+        if before == 0:
+            symbols[moved].next = scopes[scope].symbols
+            scopes[scope].symbols = moved
+        else:
+            symbols[moved].next = symbols[before].next
+            symbols[before].next = moved
+
     # in this scope alone, 0 when it does not declare the name. Walking
     # outward is the resolver's
     def find : i32

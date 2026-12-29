@@ -46,6 +46,12 @@ void SwitchLowerer::walk(u32 node, u32 scope) {
         return;
     }
 
+    // what is inside it is not a program yet (record 0002), and 'x.name()' on
+    // an 'x : T' has no type. Its clones are read, with every parameter bound
+    if (query.is_an_unbound_generic(node)) {
+        return;
+    }
+
     SymbolTable* table = module->get_symbols();
     u32 opened = table->scope_owned_by(node);
 
@@ -61,8 +67,8 @@ void SwitchLowerer::walk(u32 node, u32 scope) {
         children.push_back(child);
     }
 
-    if (kind_of(node) == AST_SWITCH && seen.count({index, node}) == 0) {
-        seen.insert({index, node});
+    if (kind_of(node) == AST_SWITCH && seen.insert({index, node}).second) {
+        worked = true;
 
         u32 given = typer.type_of(index, scope, first_child(node),
                                   INVALID_TYPE);
@@ -99,6 +105,7 @@ bool SwitchLowerer::switchable(u32 given) {
     case BUILTIN_VOID:
     case BUILTIN_F32:
     case BUILTIN_F64:
+    case BUILTIN_SYMBOL:
         return false;
 
     default:
@@ -145,19 +152,22 @@ void SwitchLowerer::rewrite(u32 node, u32 scope, u32 given) {
 
     u32 local = make_local(scope, name, subject, held);
 
-    // every case, in order, with the ones that share a block joined by 'or'
+    check_the_cases(cases);
+
+    // every case, in order, with the ones that share a block joined by 'or'.
+    // The 'default' is what is left when none matched, wherever it is written,
+    // so it is held to be the 'else' at the end
     std::vector<u32> written;
     u32 first = 0;
     u32 chain = 0;
+    u32 otherwise = 0;
 
     for (u32 child : cases) {
         if (first == 0) {
             first = child;
         }
 
-        u32 block = kind_of(child) == AST_DEFAULT
-                        ? first_child(child)
-                        : sibling_of(first_child(child));
+        u32 block = block_of(child);
 
         // a case with no block runs the block of the one below it, so it is
         // held until that one arrives
@@ -165,35 +175,41 @@ void SwitchLowerer::rewrite(u32 node, u32 scope, u32 given) {
             continue;
         }
 
-        u32 branch;
-
         if (kind_of(child) == AST_DEFAULT) {
-            branch = builder.make_else(
-                module->add_synthetic_token(TK_ELSE, "else", like));
-
-            builder.add_child(branch, 0, block);
-        } else {
-            bool first_branch = chain == 0;
-            u32 token = module->add_synthetic_token(
-                first_branch ? TK_IF : TK_ELIF,
-                first_branch ? "if" : "elif", like);
-
-            branch = first_branch ? builder.make_if(token)
-                                  : builder.make_elif(token);
-
-            u32 last = builder.add_child(
-                branch, 0, condition_of(name, child, first, child));
-
-            builder.add_child(branch, last, block);
+            otherwise = block;
+            first = 0;
+            continue;
         }
 
-        if (chain == 0) {
+        bool first_branch = chain == 0;
+        u32 token = module->add_synthetic_token(first_branch ? TK_IF : TK_ELIF,
+                                                first_branch ? "if" : "elif",
+                                                like);
+        u32 branch = first_branch ? builder.make_if(token)
+                                  : builder.make_elif(token);
+        u32 last = builder.add_child(branch, 0,
+                                     condition_of(name, first, child));
+
+        builder.add_child(branch, last, block);
+
+        if (first_branch) {
             chain = branch;
         } else {
             written.push_back(branch);
         }
 
         first = 0;
+    }
+
+    // with nothing to compare against, what is left is the block itself
+    if (chain == 0) {
+        chain = otherwise;
+    } else if (otherwise != 0) {
+        u32 branch = builder.make_else(
+            module->add_synthetic_token(TK_ELSE, "else", like));
+
+        builder.add_child(branch, 0, otherwise);
+        written.push_back(branch);
     }
 
     // the elifs and the else are children of the 'if', which is the shape the
@@ -212,14 +228,47 @@ void SwitchLowerer::rewrite(u32 node, u32 scope, u32 given) {
     u32 tail = builder.add_child(node, 0, local);
 
     builder.add_child(node, tail, chain);
+}
 
-    worked = true;
+void SwitchLowerer::check_the_cases(const std::vector<u32>& cases) {
+    bool has_default = false;
+
+    for (u32 child : cases) {
+        if (kind_of(child) != AST_DEFAULT) {
+            continue;
+        }
+
+        if (has_default) {
+            report(child, "this switch already has a 'default'");
+        }
+
+        has_default = true;
+    }
+
+    if (cases.size() > 0 && block_of(cases.back()) == 0) {
+        report(cases.back(), "this case has no block, and there is no case "
+                             "after it to share one with");
+    }
+}
+
+// 0 for a case that runs the block of the one below it
+u32 SwitchLowerer::block_of(u32 one_case) {
+    return kind_of(one_case) == AST_DEFAULT
+               ? first_child(one_case)
+               : sibling_of(first_child(one_case));
+}
+
+void SwitchLowerer::report(u32 node, const std::string& message) {
+    Token& token = module->get_tokens()->get_token(token_of(node));
+
+    module->get_logger()->error(token.get_offset(), token.get_length(),
+                                message);
 }
 
 // '__sw0 == <pattern>', and the patterns of every case grouped with this one
 // joined by 'or' -- which is what sharing a block means when there is no
 // switch to fall through
-u32 SwitchLowerer::condition_of(u32 name, u32 one_case, u32 from, u32 to) {
+u32 SwitchLowerer::condition_of(u32 name, u32 from, u32 to) {
     Ast* ast = module->get_ast();
     u32 whole = 0;
 
@@ -251,8 +300,6 @@ u32 SwitchLowerer::condition_of(u32 name, u32 one_case, u32 from, u32 to) {
             break;
         }
     }
-
-    (void) one_case;
 
     return whole;
 }

@@ -108,3 +108,20 @@ from there, or had not been done yet, all found by the bootstrap's typer:
 - **A clone made while inferring is walked by the first pass too**, and what a
   lowering declared with a type keeps it, which is what the next record's
   amendment of the `switch` rests on.
+
+## Amended 2026-12-22: and the generic itself is not
+
+The second pass inferred the bodies of the generics too, where `x : T` has no
+members: `let k = x.get()` was *T has no member named 'get'*, and so was
+`switch x.get():`, about a program whose every clone was right. A call given a
+`T` and a cast to one had each been taught to say nothing (records 0042 and
+0048). It is one rule now, record 0002's: **what is inside a generic nobody
+instantiated is not inferred**, by the collector or by the pass that takes a
+`switch` apart, as the statement checker already did not check it. A mistake
+in it is said about its clones, and one no program instantiates says nothing.
+
+A `switch` in a clone made as late as the statement checker is taken apart as
+well: the checks come back to `Compilation::infer_types`, the whole second
+half of the type phase, and not only to its collector.
+
+Case `tests/emitter/cases/a_generic_switches_over_what_its_parameter_gives`.

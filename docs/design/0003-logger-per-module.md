@@ -26,3 +26,11 @@ ends, **in module order — not in the order they were produced**.
   and on 16.
 - `Context::get_logger` currently calls `set_source_file` on every access to
   wire the two together. That disappears: a module owns both.
+
+## Amended 2026-12-22: one mistake is said once
+
+An expression is typed by more than one phase, and what is inside a generic by
+each of its clones, so the same words about the same place came out two, three
+and four times. The Logger keeps the first: an error at the same offset, of the
+same length and with the same message as one it holds is not added. Two clones
+that are wrong in two ways still say two things.

@@ -21,7 +21,6 @@
 #define private public
 #include <haard/compilation/compilation.h>
 #include <haard/sugar/for_each_lowerer.h>
-#include <haard/symbol_table/implicit_collector.h>
 #include <haard/type_table/type_collector.h>
 #undef private
 
@@ -330,7 +329,6 @@ static void print_nodes(Compilation& program, TypeCollector& types, u32 index) {
 static void show(const std::string& table, const std::string& entry) {
     Compilation program;
     TypeCollector types;
-    ImplicitCollector implicit;
     Walker walker;
     bool found = true;
 
@@ -366,7 +364,6 @@ static void show(const std::string& table, const std::string& entry) {
     }
 
     types.set_compilation(&program);
-    implicit.set_compilation(&program);
 
     for (bool grew = true; grew;) {
         grew = false;
@@ -379,7 +376,7 @@ static void show(const std::string& table, const std::string& entry) {
 
         for (u32 i = 0; i < program.modules.size(); i++) {
             if (program.modules[i]->is_parsed()) {
-                grew = implicit.declare(i) || grew;
+                grew = types.declare(i) || grew;
             }
         }
     }

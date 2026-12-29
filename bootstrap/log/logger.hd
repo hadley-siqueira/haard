@@ -25,6 +25,11 @@ class Logger:
         @length : i32
         @message : String
 
+        # one mistake is said once, however many phases or clones read it
+        for one in logs:
+            if one.offset == offset and one.length == length and one.message == message:
+                return
+
         let log : Log
 
         log.offset = offset

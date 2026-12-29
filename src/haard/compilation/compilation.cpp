@@ -7,7 +7,6 @@
 #include <haard/name_resolver/use_resolver.h>
 #include <haard/override_checker/override_checker.h>
 #include <haard/statement_checker/statement_checker.h>
-#include <haard/symbol_table/implicit_collector.h>
 #include <haard/sugar/sugar_lowerer.h>
 #include <haard/symbol_table/symbol_collector.h>
 #include <haard/type_table/type_collector.h>
@@ -396,16 +395,15 @@ void Compilation::collect_symbols(u32 index) {
 }
 
 void Compilation::collect_types() {
-    if (collector == nullptr) {
-        collector.reset(new TypeCollector());
-    }
+    collector.reset(new TypeCollector());
+    switches.reset(new SwitchLowerer());
 
     TypeCollector& types = *collector;
-    ImplicitCollector implicit;
     bool grew;
 
     types.set_compilation(this);
-    implicit.set_compilation(this);
+    switches->set_compilation(this);
+    switches->set_collector(&types);
 
     // Round and round, and it is the module loop's shape a third time.
     // Record 0002 instantiates a generic by cloning its declaration into the
@@ -435,13 +433,19 @@ void Compilation::collect_types() {
         // next round, which is what the loop was already for
         for (u32 i = 0; i < modules.size(); i++) {
             if (modules[i]->is_parsed()) {
-                grew = implicit.declare(i) || grew;
+                grew = types.declare(i) || grew;
             }
         }
 
     } while (grew);
 
-    // and only then what a binding was given, because inferring it may resolve
+    infer_types();
+}
+
+void Compilation::infer_types() {
+    bool grew;
+
+    // Only after every written type, because inferring a binding may resolve
     // a call whose candidate lives in a module the first loop reached later.
     //
     // Inferring can **instantiate**, and the walk already knows it: a
@@ -456,7 +460,7 @@ void Compilation::collect_types() {
 
         for (u32 i = 0; i < modules.size(); i++) {
             if (modules[i]->is_parsed()) {
-                grew = types.infer(i) || grew;
+                grew = collector->infer(i) || grew;
             }
         }
 
@@ -465,14 +469,9 @@ void Compilation::collect_types() {
         // runs here, after inference, and what it writes is typed by the round
         // that follows. It is record 0040's lowering one statement over, and
         // the loop is what it already needed
-        SwitchLowerer switches;
-
-        switches.set_compilation(this);
-        switches.set_collector(&types);
-
         for (u32 i = 0; i < modules.size(); i++) {
             if (modules[i]->is_parsed()) {
-                grew = switches.lower(i) || grew;
+                grew = switches->lower(i) || grew;
             }
         }
 
@@ -499,11 +498,6 @@ void Compilation::check_statements() {
     // Record 0054: a call with written type arguments instantiates, and it is
     // typed here as often as in the type phase. It is **the** collector and
     // never a new one -- see the member's own comment
-    if (collector == nullptr) {
-        collector.reset(new TypeCollector());
-        collector->set_compilation(this);
-    }
-
     statements.set_collector(collector.get());
 
     // Record 0054, and it is the module loop's shape a fourth time.
@@ -547,12 +541,7 @@ void Compilation::check_statements() {
         // and the clones that grew need the type phase before the next round
         // of checking reads their bodies
         if (grew) {
-            for (u32 i = 0; i < modules.size(); i++) {
-                if (modules[i]->is_parsed()) {
-                    collector->catch_up(i);
-                    collector->infer(i);
-                }
-            }
+            infer_types();
         }
     }
 }

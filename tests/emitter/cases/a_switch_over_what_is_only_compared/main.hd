@@ -1,0 +1,63 @@
+# A pointer, a symbol and a bool are no C++ switch, and are compared one case
+# at a time
+class Node:
+    n : i32
+
+def pointer : i32
+    @p : Node*
+    @known : Node*
+
+    switch p:
+        case null:
+            return 1
+
+        case known:
+            return 2
+
+        default:
+            return 3
+
+def named : i32
+    @s : symbol
+
+    switch s:
+        case :one:
+            return 1
+
+        case :two:
+        case :three:
+            return 2
+
+        default:
+            return 3
+
+def truth : i32
+    @b : bool
+
+    switch b:
+        case true:
+            return 1
+
+        case false:
+            return 2
+
+    return 0
+
+def main : i32
+    let a = new Node()
+    let b = new Node()
+    let sum = 0
+
+    if pointer(null, a) == 1 and pointer(a, a) == 2 and pointer(b, a) == 3:
+        sum += 1
+
+    if named(:one) == 1 and named(:three) == 2 and named(:four) == 3:
+        sum += 10
+
+    if truth(true) == 1 and truth(false) == 2:
+        sum += 100
+
+    delete a
+    delete b
+
+    return sum
