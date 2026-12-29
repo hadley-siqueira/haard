@@ -194,6 +194,13 @@ bool Emitter::emit(std::ostream& stream) {
 
     out.str("");
     emit_types();
+
+    // what holds itself, or derives from itself, is refused in there, and every
+    // walk below over what a type is made of would follow it round for ever
+    if (error.size() > 0) {
+        return false;
+    }
+
     emit_prototypes();
     // Everything that can hold a bracket literal is built into a buffer of
     // its own, so that the constant arrays those literals need can be written
@@ -387,6 +394,11 @@ void Emitter::emit_tuple(u32 module_index, u32 type) {
     }
 
     tuples_writing.erase(name);
+
+    if (error.size() > 0) {
+        return;
+    }
+
     tuples_written.insert(name);
 
     out << "struct " << name << " {\n";
@@ -916,13 +928,16 @@ u32 Emitter::tag_of(u32 module_index, u32 declaration, u32 wanted) {
         u32 value = query.get_binding_expression(member);
 
         if (value != 0 && query.get_written_type(member) == 0) {
-            if (kind_of(module_index, value) != AST_INTEGER_LITERAL) {
+            u64 written = 0;
+
+            if (kind_of(module_index, value) != AST_INTEGER_LITERAL
+                || !integer_value(text_of(module_index, value), written)) {
                 fail("the tag of '" + query.get_declaration_name(member)
                      + "' is not a written number");
                 return 0;
             }
 
-            tag = (u32) std::stoul(text_of(module_index, value));
+            tag = (u32) written;
         }
 
         if (member == wanted) {
@@ -1271,7 +1286,8 @@ void Emitter::emit_type(u32 module_index, u32 declaration) {
     // a type that needs itself complete has no size, and emitting it would be
     // a C++ error about a line nobody wrote
     if (emitting.count(key) > 0) {
-        fail("'" + text_of(module_index, declaration)
+        query.set_module(module);
+        fail("'" + query.get_declaration_name(declaration)
              + "' needs its own definition to be complete");
         return;
     }
@@ -1357,6 +1373,10 @@ void Emitter::emit_type(u32 module_index, u32 declaration) {
 
     emitting.erase(key);
     emitted.insert(key);
+
+    if (error.size() > 0) {
+        return;
+    }
 
     // Record 0064: a union is C's, written as C++'s own. The front end
     // refused a base, a derived class and every field with a lifetime, so

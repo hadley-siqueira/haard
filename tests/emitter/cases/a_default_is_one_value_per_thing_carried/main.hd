@@ -1,0 +1,8 @@
+enum Shape:
+    Dot
+    Box : (i32, i32) = 3
+
+def main : i32
+    let box = Shape.Box
+
+    return 0

@@ -1,0 +1,1 @@
+cannot emit: the entry module declares no 'main' that takes nothing, an (i32, char**), or one list of arguments

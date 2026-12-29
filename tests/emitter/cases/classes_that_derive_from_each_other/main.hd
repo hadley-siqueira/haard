@@ -1,0 +1,9 @@
+# Nothing in the front end refuses it, so the emitter does (docs/PENDING.md)
+class A(B):
+    pass
+
+class B(A):
+    pass
+
+def main : i32
+    return 0

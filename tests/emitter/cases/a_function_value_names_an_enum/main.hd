@@ -1,0 +1,86 @@
+# Record 0058: the struct a function type is comes before the types, so every
+# enum it names is declared first, behind a pointer and a reference too. One
+# function used twice as a value has one adapter. 127 when all held.
+
+enum Kind:
+    red
+    green
+
+enum Shape:
+    Dot
+    Line : i32
+
+struct Point:
+    x : i32
+    y : i32
+
+def length_of : i32
+    @shape : Shape*
+    @kind : Kind&
+
+    if kind == Kind.red:
+        return 0
+
+    switch *shape:
+        case Line(n):
+            return n
+
+        default:
+            return 1
+
+def apply : i32
+    @f : (Shape*, Kind&) -> i32
+    @shape : Shape
+
+    let kind = Kind.green
+
+    return f(&shape, kind)
+
+class Counter:
+    total : i32
+
+    def init : void
+        total = 0
+
+    def add : i32
+        @n : i32
+
+        total += n
+
+        return total
+
+    # both a method and a closure that reads the object
+    def twice : i32
+        let f = |n : i32| -> i32 { total + n }
+        let g = add
+
+        return f(1) + g(2) + f(3)
+
+def call : i32
+    @f : i32 -> i32
+
+    return f(5)
+
+def main : i32
+    let point : Point
+    let counter : Counter
+    let result = 0
+
+    point.x = 10
+    point.y = 20
+
+    if apply(length_of, Shape.Line(7)) == 7 and apply(length_of, Shape.Dot) == 1:
+        result += 1
+
+    # a member of what it captures is not one of the object it is written in
+    if call(|n : i32| -> i32 { point.y + n }) == 25:
+        result += 2
+
+    if call(counter.add) == 5 and call(counter.add) == 10:
+        result += 4
+
+    # 11 + 12 + 15
+    if counter.twice() == 38:
+        result += 120
+
+    return result

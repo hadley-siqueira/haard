@@ -1,0 +1,41 @@
+# A tag is a whole number, in any base and with '_' in it, and the enum's type
+# is as wide as the largest. A tagged union's is written by the emitter as a
+# number of its own, which is where 0x20 used to come out as 0.
+enum Plain:
+    A = 0x1ff
+    B
+    C = 0b11
+
+enum Shape:
+    Dot = 0x20
+    Line : i32
+    Box = 1_0
+
+def main : i32
+    let box = Shape.Box
+    let line = Shape.Line(4)
+    let plain = Plain.B
+    let total = 0
+
+    switch box:
+        case Dot:
+            total += 1
+
+        case Line(n):
+            total += n
+
+        case Box:
+            total += 10
+
+    switch line:
+        case Line(n):
+            total += n
+
+        default:
+            total += 100
+
+    if plain == Plain.B and sizeof(Plain) == 2:
+        total += 20
+
+    # 34
+    return total

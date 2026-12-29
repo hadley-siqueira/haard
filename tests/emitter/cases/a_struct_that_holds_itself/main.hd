@@ -1,0 +1,6 @@
+struct Node:
+    value : i32
+    next : Node
+
+def main : i32
+    return 0

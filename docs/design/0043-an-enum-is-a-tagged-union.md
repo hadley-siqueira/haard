@@ -404,3 +404,12 @@ Over a class or a String, where the `switch` becomes a chain of `if`s:
 
 Cases `tests/emitter/cases/a_switch_over_what_is_only_compared`, `tests/emitter/cases/the_default_is_what_is_left` and
 `tests/type_table/cases/a_switch_taken_apart_is_still_checked`.
+
+## Amended 2026-12-29: a tag is read as the number it is
+
+A written tag was read off its decimal digits where the compiler needs its value:
+`0x1ff` was 0, so the enum was a `uint8_t` its own variant did not fit in and the C++
+did not compile, and in a tagged union `0x20` was 0 and `1_0` was 1, two variants of one
+tag. It is read by `integer_value` now, as an index and a length already were (record
+0067), on the C++ path and in the IR. Case
+`tests/emitter/cases/a_tag_is_written_in_any_base`.

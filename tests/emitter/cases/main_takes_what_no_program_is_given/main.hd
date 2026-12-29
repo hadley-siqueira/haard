@@ -1,0 +1,7 @@
+# C gives a program a count and a list of texts, and nothing else
+
+def main : i32
+    @count : f64
+    @arguments : char**
+
+    return 0

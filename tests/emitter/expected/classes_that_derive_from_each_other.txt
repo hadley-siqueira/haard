@@ -1,0 +1,1 @@
+cannot emit: 'A' needs its own definition to be complete

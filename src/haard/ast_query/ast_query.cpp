@@ -531,7 +531,10 @@ u32 AstQuery::get_tag(u32 declaration, u32 variant) {
 
         if (value != 0 && get_written_type(member) == 0
             && ast->get_node(value)->get_kind() == AST_INTEGER_LITERAL) {
-            tag = (u32) std::stoul(text_of(value));
+            u64 written = 0;
+
+            integer_value(text_of(value), written);
+            tag = (u32) written;
         }
 
         if (member == variant) {
@@ -557,7 +560,10 @@ u32 AstQuery::get_largest_tag(u32 declaration) {
 
         if (value != 0 && get_written_type(member) == 0
             && ast->get_node(value)->get_kind() == AST_INTEGER_LITERAL) {
-            tag = (u32) std::stoul(text_of(value));
+            u64 written = 0;
+
+            integer_value(text_of(value), written);
+            tag = (u32) written;
         }
 
         if (tag > largest) {

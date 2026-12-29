@@ -1,0 +1,12 @@
+# By value, through a tuple, there is no end to it, so nothing is written. The
+# emitter used to go round for ever after saying so.
+struct Node:
+    value : i32
+    next : (Node, i32)
+
+def main : i32
+    let first : Node
+
+    first.value = 1
+
+    return first.value

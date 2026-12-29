@@ -1,0 +1,173 @@
+# Records 0043, 0066 and 0067 together: what a tuple or an enum holds is moved,
+# copied, compared and taken apart by its own rules, however deep it is. The
+# exit status is one bit per thing that held.
+
+enum Colour:
+    red
+    green
+
+# says how many times it was copied and moved
+class Counted:
+    copies : i32*
+    moves : i32*
+
+    def init : void
+        @copies : i32*
+        @moves : i32*
+
+        this.copies = copies
+        this.moves = moves
+
+    def init : void
+        @other : Counted&
+
+        copies = other.copies
+        moves = other.moves
+        *copies += 1
+
+    def init : void
+        @other : Counted&&
+
+        copies = other.copies
+        moves = other.moves
+        *moves += 1
+
+# it has no way of being moved, so moving what holds one copies it
+class Word:
+    size : i32
+
+    def init : void
+        @size : i32 = 0
+
+        this.size = size
+
+    def init : void
+        @other : Word&
+
+        size = other.size
+
+    def operator== : bool
+        @other : Word&
+
+        return size == other.size
+
+class Named:
+    id : i32
+
+# its base is assigned whole and its field by the field's own 'init'
+class Label(Named):
+    word : Word
+
+enum Shape:
+    Dot
+    Line : Word
+    Box : (Word, i32, Word)
+    Sized : (i32, i32) = (3, 4)
+
+    Wide : i32 = 5
+
+def make : Shape
+    @size : i32
+
+    if size == 0:
+        return Shape.Dot
+
+    return Shape.Line(Word(size))
+
+def size_of : i32
+    @shape : Shape
+
+    switch shape:
+        case Shape.Dot:
+            return 0
+
+        case Shape.Line(word):
+            return word.size
+
+        case Box(first, between, last):
+            return first.size + between + last.size
+
+        case Sized(width, height):
+            return width * height
+
+        case Wide(width):
+            return width
+
+# a parameter has a name, so moving out of it is written
+def passed : (Counted, Word)
+    @given : (Counted, Word)&&
+
+    return &&given
+
+def main : i32
+    let copies = 0
+    let moves = 0
+    let result = 0
+
+    let inner = (Counted(&copies, &moves), Word(3))
+    let whole = (1, inner)
+
+    copies = 0
+    moves = 0
+
+    # 1: moved through two tuples, and nothing copied on the way
+    let taken = &&whole
+
+    if copies == 0 and moves > 0 and taken[1][1].size == 3:
+        result += 1
+
+    # 2: and assigned the same way
+    copies = 0
+    moves = 0
+    whole = &&taken
+
+    if copies == 0 and moves > 0 and whole[1][1].size == 3:
+        result += 2
+
+    # 4: out of a parameter
+    copies = 0
+
+    let back = passed(&&inner)
+
+    if copies == 0 and back[1].size == 3:
+        result += 4
+
+    # 8: an enum of each kind inside a tuple is compared by what it holds
+    let one = (Colour.green, Shape.Box(Word(1), 2, Word(3)))
+    let other = (Colour.green, Shape.Box(Word(1), 2, Word(3)))
+
+    if one == other and not one != other:
+        result += 8
+
+    # 16: and tells the last thing it carries apart
+    other[1] = Shape.Box(Word(1), 2, Word(4))
+
+    if one != other and not one == other:
+        result += 16
+
+    # 32: what a call gives back is taken apart, with nothing to refer to
+    switch make(7):
+        case Line(word):
+            if word.size == 7:
+                result += 32
+
+        default:
+            pass
+
+    # 64: every default, and every variant written in full
+    if size_of(Shape.Sized) == 12 and size_of(Shape.Wide) == 5 and size_of(one[1]) == 6:
+        if size_of(make(0)) == 0 and size_of(make(9)) == 9:
+            result += 64
+
+    # 128: a class assigned field by field
+    let label : Label
+    let copy : Label
+
+    label.id = 4
+    label.word = Word(6)
+    copy = label
+
+    if copy.word.size == 6 and copy.id == 4:
+        result += 128
+
+    return result

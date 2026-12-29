@@ -1,0 +1,132 @@
+# What is written for each operator has a precedence of its own in C++, a call
+# to a helper, a cast or an operator, and it is not Haard's. The exit status is
+# one bit per thing that held.
+
+class Money:
+    cents : i32
+
+    def init : void
+        @cents : i32
+
+        this.cents = cents
+
+    def operator/ : i32
+        @parts : i32
+
+        return cents / parts
+
+    def operator% : i32
+        @parts : i32
+
+        return cents % parts
+
+    def operator// : i32
+        @parts : i32
+
+        return cents // parts
+
+    def operator- : Money
+        @other : Money&
+
+        return Money(cents - other.cents)
+
+# what is in it is asked with a class, and may be given the number one is
+# built from
+class Purse:
+    size : i32
+
+    def init : void
+        size = 5
+
+    def contains : bool
+        @coin : Money&
+
+        return coin.cents < size
+
+enum Kind:
+    Empty
+    Held : i32
+
+def main : i32
+    let result = 0
+    let small : u8 = 200
+    let three : u8 = 3
+    let wide : u32 = 4000000000
+    let seven : u32 = 7
+    let low = -7
+    let two = 2
+
+    # 1: narrow and unsigned, where '//' and '>>>' are C++'s own. '>>>' binds
+    # tighter than '*'
+    let first : u8 = small // three * three
+    let second : u8 = three * small >>> 2
+
+    if first == 198 and second == 150 and small // 7 * three == 84:
+        result += 1
+
+    # 2: past an i32, and signed, where each is a helper
+    if wide // seven == 571428571 and wide // seven * seven + 3 == wide:
+        if low // two * two == -8 and (three as i32) * (low >>> 28) == 45:
+            result += 2
+
+    # 4: a sign beside a sign
+    let half = 0.5
+    let back = - -half
+    let same = -+half
+
+    if back == half and same == -0.5:
+        result += 4
+
+    # 8: '++' over what is narrower than an int, and a float made unsigned
+    let byte = three
+
+    ++byte
+
+    let made = 250.9 as u8
+
+    if byte == 4 and made == 250 and (3000000000.5 as u32) == 3000000000:
+        result += 8
+
+    # 16: the operators of a class, one as the operand of another
+    let purse = Money(100)
+
+    if purse / 7 == 14 and purse % 7 == 2 and purse // 7 * two == 28 and (purse - Money(30)) / 7 == 10:
+        result += 16
+
+    # 32: 'in' gives a class what is built from what it was given
+    let held : Purse
+
+    if 3 in held and 9 not in held and not Money(8) in held:
+        result += 32
+
+    # 64: a comparison that is a call, below a 'not', and a switch over a sum
+    let pair = (1, 2)
+    let kind = Kind.Held(3)
+
+    if not pair == (1, 3) and not kind == Kind.Held(4) and not kind != Kind.Held(3):
+        switch two + 1:
+            case 3:
+                result += 64
+
+            default:
+                pass
+
+    # as wide as a pointer, and the widest a float is made into
+    let offset : isize = -3
+    let most = 9000000000000000000.0 as u64
+
+    if offset * 2 - 1 != -7 or most // 1000000000000000000 != 9:
+        return 1
+
+    # a range over an unsigned type, whose end is computed as it is
+    let total : u32 = 0
+    let nine : u32 = 9
+
+    for n in seven..nine:
+        total += n
+
+    # 24
+    if total != 24:
+        return 0
+
+    return result

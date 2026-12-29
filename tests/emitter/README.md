@@ -207,3 +207,33 @@ thing that held: every `u8` (256 turns, the end at 255), every `i8` (from
 its bottom to its top), a `continue` that still steps, an empty range, and a
 write to the variable moving the walk on. With the old `<=` loop the first
 one never ended (exit 99, the case's own guard). Record 0040, amended.
+
+## What the 2026-12-29 cases pin
+
+**`a_tag_is_written_in_any_base`** -- 34. A tag in hexadecimal, in binary and
+with `_` in it, in an enum and in a tagged union. Read off its decimal digits,
+`0x1ff` left the enum a `uint8_t`, and `0x20` and `1_0` were 0 and 1. Record
+0043, amended.
+
+**`a_struct_that_holds_itself`**, **`what_holds_itself_has_no_size`** (through a
+tuple) and **`classes_that_derive_from_each_other`** -- refused, by the name of the
+type. `hdc` used to crash after saying so.
+
+**`a_value_inside_another_keeps_its_rules`** -- 255, one bit per thing that held:
+a class two tuples deep is moved and assigned with no copy, an enum in a tuple is
+compared by what it carries, a `switch` over what a call gives back binds what is
+in it, and a class is assigned field by field.
+
+**`an_operator_is_an_operand_of_another`** -- 127: `//` and `>>>` over a narrow
+and over an unsigned number, a sign beside a sign, the operators of a class, `in`
+given what a class is built from, and a `not` over a comparison that is a call.
+
+**`a_function_value_names_an_enum`** -- 127: a function type naming enums behind a
+pointer and a reference, one function used twice as a value, and a closure that
+reads a member of what it captured.
+
+**`main_takes_what_no_program_is_given`** and
+**`a_default_is_one_value_per_thing_carried`** -- refused, in a sentence.
+
+These five came from sabotaging the emitter one `if` at a time, in its twin of
+`bootstrap/`: each one covers rules no program here exercised.
