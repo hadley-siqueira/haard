@@ -1,0 +1,80 @@
+# Record 0037: '[x]' holds a copy of what a reference names, and not the
+# reference. The exit status is one bit per thing that held.
+class Array<T>:
+    data : T[4]
+    size : i32
+
+    def init : void
+        size = 0
+
+    def init : void
+        @from : T*
+        @count : i32
+
+        size = count
+
+        let i = 0
+
+        while i < count:
+            data[i] = from[i]
+            i = i + 1
+
+struct Pair:
+    first : i32
+    second : i32
+
+class Name:
+    letters : i64
+
+    def init : void
+        letters = 0
+
+    def init : void
+        @letters : i64
+
+        this.letters = letters
+
+    def init : void
+        @other : Name&
+
+        letters = other.letters + 1
+
+def main : i32
+    let result = 0
+    let whole : Pair
+    let number = 5
+    let name = Name(10)
+
+    whole.first = 1
+    whole.second = 2
+
+    let pair : Pair& = whole
+    let n : i32& = number
+    let called : Name& = name
+
+    # 1: a struct, first in the literal and after another
+    let pairs = [pair, whole, pair]
+
+    if pairs.data[0].first == 1 and pairs.data[0].second == 2 and pairs.data[2].second == 2:
+        result += 1
+
+    # 2: a number, beside one with no reference
+    let numbers = [n, 3, n]
+
+    if numbers.data[0] == 5 and numbers.data[1] == 3 and numbers.data[2] == 5:
+        result += 2
+
+    # 4: a class, copied by its own 'init'
+    let names = [called]
+
+    if names.data[0].letters > 10 and names.data[0].letters < 20:
+        result += 4
+
+    # 8: a copy, so what is written after does not reach it
+    n = 7
+    pair.first = 9
+
+    if numbers.data[0] == 5 and pairs.data[0].first == 1:
+        result += 8
+
+    return result

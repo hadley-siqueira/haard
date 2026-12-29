@@ -3856,7 +3856,9 @@ void FunctionLowerer::build_from_literal(IrValueId place, IrTypeId type,
     IrValueId elements = build.null(at(node));
 
     if (first != 0) {
-        u32 element = type_at(first);
+        // record 0037: a literal holds copies, so one naming a reference holds
+        // what it refers to
+        u32 element = module->get_types()->value_of(type_at(first));
         IrTypeId each = slot_type(element);
 
         if (failed) {

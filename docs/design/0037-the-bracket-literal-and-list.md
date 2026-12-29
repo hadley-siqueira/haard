@@ -254,3 +254,7 @@ references, which C++ does not have. What a literal holds is a copy of each
 element, as record 0067 already says of a tuple, unless the type asked for
 writes the reference. Found by the bootstrap's overload resolver. Case
 `tests/emitter/cases/a_literal_holds_copies`.
+
+**Amended 2026-12-29:** the lowering to the IR still took the reference, so on the native
+path `[x]` held an address where the number belongs. It holds the value now. Found by the
+bootstrap's `hdc` built natively. Case `tests/emitter/cases/a_bracket_literal_holds_copies`.

@@ -171,12 +171,12 @@ int Driver::compile() {
         std::cerr << program
                   << ": --pkg and --roots say the same thing two ways; "
                      "write one\n";
-        return false;
+        return 2;
     }
 
     if (package.size() > 0 && !compilation.set_package(package)) {
-        std::cerr << compilation.get_error() << "\n";
-        return false;
+        std::cerr << program << ": " << compilation.get_error() << '\n';
+        return 2;
     }
 
     if (roots.size() > 0 && !compilation.set_roots(roots)) {

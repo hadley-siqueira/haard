@@ -237,3 +237,7 @@ reads a member of what it captured.
 
 These five came from sabotaging the emitter one `if` at a time, in its twin of
 `bootstrap/`: each one covers rules no program here exercised.
+
+**`a_bracket_literal_holds_copies`** -- 15, one bit per kind of thing: `[x]` with `x` a
+reference holds what it names, a struct, a number and a class. The native path held the
+address (record 0037, amended), which `tests/native` sees by running these cases.
