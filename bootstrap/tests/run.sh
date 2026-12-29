@@ -18,19 +18,19 @@
 #                                                  goldens, so the two programs
 #                                                  are run and compared
 #   tests/sugar          build/show_sugar          the sugar taken apart
-#   tests/type_table     build/show_types          the type of every declaration,
-#                                                  as far as the type phase goes
+#   tests/type_table     build/show_types          the type of every declaration
+#   tests/use_resolver, tests/statement_checker and tests/override_checker
+#                        build/check_program       what the checks say
 #   lower_sugar.cpp      build/lower_sugar         the same with no phase after
 #                                                  it, over every source of the
 #                                                  repository
 #   collect_types.cpp    build/collect_types       what each declaration wrote
 #                                                  as its type, over every
 #                                                  program of the suites
-#   type_expressions.cpp build/type_expressions    every expression with its
-#                                                  type, what each name in it
-#                                                  means, and the loops and the
-#                                                  switches taken apart, over
-#                                                  the same
+#   type_expressions.cpp build/type_expressions    the same programs after
+#                                                  every phase: the tree, each
+#                                                  expression's type and what
+#                                                  each name in it means
 #
 # Each suite runs from its own directory and names a case 'cases/<name>.hd',
 # or 'cases/<name>' where a case is a directory, because that is how its
@@ -79,64 +79,6 @@ mkdir -p "$build"
 
 passed=0
 failed=0
-
-# The cases of tests/compilation whose diagnostics come from a phase after the
-# module loop, which is not written in Haard yet. Each is compared with its
-# golden up to the diagnostics, and has to print none: the day the phase is
-# written the case fails here, and its name comes off this list
-later=" a_module_named_like_the_runtimes_is_not_it \
-the_runtime_comes_after_the_program \
-the_same_sources_checked_in_full "
-
-# The cases of tests/type_table whose goldens show what the phases after the
-# types say, or the types and the clones only they make. Each has to print
-# nothing its golden does not, but for a count and for a type not found yet,
-# and to differ from it: the day it does not, it fails here and comes off
-unchecked=" a_bare_variant_needs_one_parameter \
-a_binding_is_a_copy_of_what_it_is_given \
-a_char_moves_by_a_whole_number \
-a_clone_is_inferred_in_the_middle_of_an_expression \
-a_closure_takes_its_types_from_where_it_goes \
-a_constant_that_cannot_be_meant \
-a_generic_class_is_solved_from_its_arguments \
-a_member_type_crosses_a_module \
-a_method_that_is_not_there \
-a_move_is_written_and_never_inferred \
-a_pointer_has_only_plus_and_minus \
-a_tuple_literal_argument_must_fit \
-a_type_argument_list_belongs_to_a_call \
-a_type_that_names_nothing \
-a_value_that_owns_is_not_copied \
-super_needs_a_base \
-the_new_kinds_and_what_they_reject \
-what_a_call_may_take \
-what_an_operand_may_be "
-
-# judge <suite> <case> <what the tool printed>: prints what is wrong, if any
-judge() {
-    if [ "$1" != type_table ] || [[ "$unchecked" != *" $2 "* ]]; then
-        diff -u <(golden_of "$1" "$2") <(printf '%s\n' "$3")
-        return
-    fi
-
-    local difference
-
-    if difference=$(diff "expected/$2.txt" <(printf '%s\n' "$3")); then
-        echo "the same as its golden now: take it off the list"
-        return 1
-    fi
-
-    ! printf '%s\n' "$difference" | grep '^>' \
-        | grep -v -e ' types interned$' -e '<none>$'
-}
-
-golden_of() {
-    if [ "$1" = compilation ] && [[ "$later" == *" $2 "* ]]; then
-        sed '/^diagnostics:$/,$d' "expected/$2.txt"
-    else
-        cat "expected/$2.txt"
-    fi
-}
 
 # suite <name> <tool> <file, reprint or directory>
 #
@@ -189,7 +131,8 @@ suite() {
             continue
         fi
 
-        if ! difference=$(judge "$name" "$case_name" "$got"); then
+        if ! difference=$(diff -u "expected/$case_name.txt" \
+                <(printf '%s\n' "$got")); then
             printf '[%3d/%d] %sFAIL%s  %s\n' "$done" "$total" "$red" "$reset" \
                 "$case_name"
             printf '%s\n' "$difference" | indented
@@ -213,6 +156,9 @@ suite compilation build_modules directory
 suite symbol_table collect_symbols file
 suite sugar show_sugar directory
 suite type_table show_types directory
+suite use_resolver check_program directory
+suite statement_checker check_program directory
+suite override_checker check_program directory
 
 echo
 echo "string_table, against what tests/string_table prints"

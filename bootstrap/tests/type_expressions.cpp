@@ -1,6 +1,6 @@
-// Programs with every expression given a type, every name in it a declaration,
-// every loop and every 'switch' that has to be one taken apart, and no phase
-// after that: what no suite shows node by node. The twin is
+// Programs after every phase, the support package's apart: each expression with
+// its type, each name in it with its declaration, and what the lowerers and the
+// checks wrote. No suite shows that node by node. The twin is
 // ../tools/type_expressions.hd, and run.sh compares the two on every program of
 // the repository's suites.
 //
@@ -23,221 +23,6 @@
 #undef private
 
 using namespace haard;
-
-static bool is_an_assignment(AstNodeKind kind) {
-    switch (kind) {
-    case AST_ASSIGNMENT:
-    case AST_PLUS_ASSIGNMENT:
-    case AST_MINUS_ASSIGNMENT:
-    case AST_TIMES_ASSIGNMENT:
-    case AST_DIVISION_ASSIGNMENT:
-    case AST_INTEGER_DIVISION_ASSIGNMENT:
-    case AST_MODULO_ASSIGNMENT:
-    case AST_BITWISE_AND_ASSIGNMENT:
-    case AST_BITWISE_OR_ASSIGNMENT:
-    case AST_BITWISE_XOR_ASSIGNMENT:
-    case AST_BITWISE_LEFT_SHIFT_ASSIGNMENT:
-    case AST_BITWISE_RIGHT_SHIFT_ASSIGNMENT:
-    case AST_BITWISE_UNSIGNED_RIGHT_SHIFT_ASSIGNMENT:
-        return true;
-
-    default:
-        return false;
-    }
-}
-
-static bool is_a_statement(AstNodeKind kind) {
-    switch (kind) {
-    case AST_LET_DECLARATION:
-    case AST_CONST_DECLARATION:
-    case AST_BLOCK:
-    case AST_PASS:
-    case AST_IF:
-    case AST_WHILE:
-    case AST_SWITCH:
-    case AST_FOR:
-    case AST_FOR_EACH:
-    case AST_RETURN:
-    case AST_BREAK:
-    case AST_CONTINUE:
-    case AST_YIELD:
-        return true;
-
-    default:
-        return is_an_assignment(kind);
-    }
-}
-
-// Types what stands in a statement, the way a checker of statements would and
-// with nothing checked
-struct Walker {
-    Compilation* program;
-    ExpressionTyper typer;
-    Module* module;
-    u32 index;
-    AstQuery query;
-    std::set<std::pair<u32, u32>> done;
-
-    AstNodeKind kind_of(u32 node) {
-        return (AstNodeKind) module->get_ast()->get_node(node)->get_kind();
-    }
-
-    u32 first_child(u32 node) {
-        return module->get_ast()->get_node(node)->get_children();
-    }
-
-    u32 sibling_of(u32 node) {
-        return module->get_ast()->get_node(node)->get_sibling();
-    }
-
-    bool walk_all() {
-        bool worked = false;
-
-        for (index = 0; index < program->modules.size(); index++) {
-            module = program->get_module(index);
-            typer.set_module(index);
-
-            if (!module->is_parsed()) {
-                continue;
-            }
-
-            query.set_module(module);
-
-            std::vector<u32> declarations;
-
-            for (u32 node = first_child(module->get_ast()->get_root());
-                 node != 0; node = sibling_of(node)) {
-                if (kind_of(node) != AST_IMPORT) {
-                    declarations.push_back(node);
-                }
-            }
-
-            for (u32 node : declarations) {
-                worked = walk_once(node) || worked;
-
-                for (u32 member : query.get_members(node)) {
-                    worked = walk_once(member) || worked;
-                }
-            }
-        }
-
-        return worked;
-    }
-
-    bool walk_once(u32 node) {
-        SymbolTable* table = module->get_symbols();
-
-        if (!done.insert({index, node}).second) {
-            return false;
-        }
-
-        if (kind_of(node) == AST_FUNCTION) {
-            walk(node, table->get_scope(table->scope_owned_by(node))->parent,
-                 INVALID_TYPE);
-        }
-
-        return true;
-    }
-
-    u32 result_of(u32 type) {
-        if (module->get_types()->get_type(type)->kind != TYPE_FUNCTION) {
-            return INVALID_TYPE;
-        }
-
-        return module->get_types()->get_arguments(type).back();
-    }
-
-    void walk(u32 node, u32 scope, u32 result) {
-        SymbolTable* table = module->get_symbols();
-        u32 opened = table->scope_owned_by(node);
-        u32 first = first_child(node);
-
-        // not a program yet (record 0002)
-        if (query.is_an_unbound_generic(node)) {
-            return;
-        }
-
-        if (opened != 0) {
-            scope = opened;
-        }
-
-        switch (kind_of(node)) {
-        case AST_FUNCTION:
-            result = result_of(
-                table->get_candidate(table->candidate_of(node))->type);
-            break;
-
-        case AST_CLOSURE:
-            result = result_of(module->get_resolutions()->get(node)->type);
-            break;
-
-        case AST_RETURN:
-            typer.type_of(index, scope, first, result);
-            break;
-
-        case AST_IF:
-        case AST_ELIF:
-        case AST_WHILE:
-        case AST_FOR_CONDITION:
-            typer.type_of(index, scope, first,
-                          module->get_types()->builtin(BUILTIN_BOOL));
-            break;
-
-        case AST_SWITCH:
-            typer.type_of(index, scope, first, INVALID_TYPE);
-            break;
-
-        case AST_FOR_HEAD:
-            for (u32 child : query.get_children(node)) {
-                if (kind_of(child) == AST_IN) {
-                    typer.type_of(index, scope, sibling_of(first_child(child)),
-                                  INVALID_TYPE);
-                }
-            }
-
-            break;
-
-        case AST_BLOCK:
-        case AST_FOR_INCREMENT:
-            for (u32 child : query.get_children(node)) {
-                if (!is_a_statement(kind_of(child))) {
-                    typer.type_of(index, scope, child, INVALID_TYPE);
-                }
-            }
-
-            break;
-
-        default:
-            if (is_an_assignment(kind_of(node))) {
-                assign(node, scope);
-            }
-
-            break;
-        }
-
-        for (u32 child : query.get_children(node)) {
-            walk(child, scope, result);
-        }
-    }
-
-    void assign(u32 node, u32 scope) {
-        TypeTable* types = module->get_types();
-        u32 left = first_child(node);
-        u32 right = sibling_of(left);
-        u32 to = types->value_of(
-            typer.type_of(index, scope, left, INVALID_TYPE));
-
-        typer.type_of(index, scope, right, to);
-
-        if (types->get_type(to)->kind == TYPE_NAMED) {
-            typer.overloaded(scope, node, to, right, true);
-        } else {
-            typer.refuse_a_constant(kind_of(node), right, to);
-        }
-
-        typer.given_to(right, to);
-    }
-};
 
 static void print_names(Compilation& program, TypeCollector& types, u32 index) {
     Module* module = program.get_module(index);
@@ -318,7 +103,6 @@ static void print_nodes(Compilation& program, TypeCollector& types, u32 index) {
 
 static void show(const std::string& table, const std::string& entry) {
     Compilation program;
-    Walker walker;
     bool found = true;
 
     std::cout << "=== " << entry << '\n';
@@ -353,14 +137,9 @@ static void show(const std::string& table, const std::string& entry) {
     }
 
     program.collect_types();
-
-    walker.program = &program;
-    walker.typer.set_compilation(&program);
-    walker.typer.set_collector(program.collector.get());
-
-    while (walker.walk_all()) {
-        program.infer_types();
-    }
+    program.resolve_uses();
+    program.check_statements();
+    program.check_overrides();
 
     TypeCollector& types = *program.collector;
 

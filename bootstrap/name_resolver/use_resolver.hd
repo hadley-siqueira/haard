@@ -1,0 +1,243 @@
+# hdc.name_resolver.use_resolver -- every name a module USES, and an error for
+# each one nothing declares.
+#
+# The twin of src/haard/name_resolver/use_resolver.cpp, where the reasons are
+# written. What is a use is told by structure: a declaration wraps its name in a
+# BindingName, and the right side of a '.' waits for a type.
+import hdc.ast.ast_node
+import hdc.ast_query.ast_query
+import hdc.compilation.compilation
+import hdc.module.module
+import hdc.name_resolver.name_resolver
+import hdc.symbol_table.symbol_table
+
+class UseResolver:
+    compilation : Compilation*
+    names : NameResolver
+    query : AstQuery
+    module : Module*
+    index : i32
+
+    # what a 'for x in' binds, the one declaration no BindingName wraps
+    loop_names : Hash<i32, bool>
+
+    # A local is in view from the end of the statement that declares it: the
+    # declarations whose statement was walked, the candidates order matters to,
+    # and the assignments that declare (record 0027)
+    made : Hash<i32, bool>
+    local : Hash<i32, bool>
+    declaring : Hash<i32, bool>
+
+    def init : void
+        compilation = null
+        module = null
+        index = 0
+
+    def set_compilation : void
+        @program : Compilation*
+
+        compilation = program
+        names.compilation = program
+
+    def resolve : void
+        @where : i32
+
+        index = where
+        module = compilation->modules[where]
+        query.set_module(module)
+        loop_names = Hash<i32, bool>()
+        made = Hash<i32, bool>()
+        local = Hash<i32, bool>()
+        declaring = Hash<i32, bool>()
+
+        gather_locals()
+        walk(module->ast.root, module->symbols.get_module_scope())
+
+    # a variable declared inside a function. A global, a field or a function is
+    # in view wherever it is written
+    def gather_locals : void
+        let table = &module->symbols
+        let scope = 1
+
+        while scope < table->scopes.length():
+            let at = table->scopes[scope].symbols
+
+            if scope == table->get_module_scope():
+                at = 0
+
+            while at != 0:
+                let one = table->symbols[at].candidates
+
+                while one != 0:
+                    let found = table->candidates[one]
+                    let kind = query.kind_of(found.ast_node)
+
+                    if found.kind == SymbolKind.Variable:
+                        if kind == AstNodeKind.Binding or kind == AstNodeKind.Assignment:
+                            local.add(one, true)
+
+                        if kind == AstNodeKind.Assignment:
+                            declaring.add(found.ast_node, true)
+
+                    one = found.next
+
+                at = table->symbols[at].next
+
+            scope += 1
+
+    def walk : void
+        @node : i32
+        @scope : i32
+
+        if node == 0 or loop_names.has(node):
+            return
+
+        let opened = module->symbols.scope_owned_by(node)
+        let first = query.first_child(node)
+
+        if opened != 0:
+            scope = opened
+
+        switch query.kind_of(node):
+            case BindingName:
+            case GenericParameters:
+                return
+
+            case Identifier:
+                use(node, scope)
+                return
+
+            # what a declaration is given is read before its name is in view
+            case LetDeclaration:
+            case ConstDeclaration:
+                for child in query.get_children(node):
+                    walk(child, scope)
+                    made.add(child, true)
+
+                return
+
+            # the first 'n = 1' declares n, once its right side was read
+            case Assignment:
+                if declaring.has(node):
+                    walk(query.sibling_of(first), scope)
+                    made.add(node, true)
+                    walk(first, scope)
+                    return
+
+            case Scope:
+                walk_scope(node, scope)
+                return
+
+            case NamedType:
+                if query.kind_of(first) == AstNodeKind.Scope:
+                    walk_scope(first, scope)
+                    require_a_type(first, scope)
+                elif query.kind_of(first) == AstNodeKind.Identifier:
+                    use(first, scope)
+                    require_a_type(first, scope)
+
+                walk(query.sibling_of(first), scope)
+                return
+
+            case ForEach:
+                for variable in query.get_loop_variables(node):
+                    loop_names.add(variable, true)
+
+            # a pattern is a variant of the subject's, and the key of a pair a
+            # field's name: neither is a name in this scope
+            case Case:
+            case HashPair:
+                walk(query.sibling_of(first), scope)
+                return
+
+            # the right side is a member of whatever the left one is
+            case Arrow:
+            case Dot:
+                walk(first, scope)
+                return
+
+            default:
+                pass
+
+        for child in query.get_children(node):
+            walk(child, scope)
+
+    # 'alias::name', and '::name' with one child
+    def walk_scope : void
+        @node : i32
+        @scope : i32
+
+        let first = query.first_child(node)
+        let second = query.sibling_of(first)
+        let left = query.text_of(first)
+
+        if second == 0:
+            if names.resolve_at_module(index, left).is_empty():
+                module->report(first, "cannot find '${left}' in the module scope")
+
+            return
+
+        let right = query.text_of(second)
+
+        if names.resolve_qualified(index, left, right).is_empty():
+            module->report(second, "cannot find '${right}' in '${left}'")
+
+    def use : void
+        @node : i32
+        @scope : i32
+
+        let name = query.text_of(node)
+        let found = names.resolve(index, scope, name)
+
+        if found.is_empty():
+            module->report(node, "cannot find '${name}' in this scope")
+            return
+
+        if found[0].module == index and local.has(found[0].candidate):
+            if not made.has(module->symbols.candidates[found[0].candidate].ast_node):
+                module->report(node, "'${name}' is used before it is declared")
+
+    # A name written where a type is has to reach one. Reaching nothing at all
+    # was already reported
+    def require_a_type : void
+        @name : i32
+        @scope : i32
+
+        let at = name
+        let found : Array<Candidacy>
+
+        if query.kind_of(name) == AstNodeKind.Scope:
+            let first = query.first_child(name)
+
+            at = query.sibling_of(first)
+
+            if at == 0:
+                at = first
+                found = names.resolve_at_module(index, query.text_of(first))
+            else:
+                found = names.resolve_qualified(index, query.text_of(first), query.text_of(at))
+        else:
+            found = names.resolve(index, scope, query.text_of(name))
+
+        if found.is_empty():
+            return
+
+        for one in found:
+            if is_a_type(compilation->modules[one.module]->symbols.candidates[one.candidate].kind):
+                return
+
+        module->report(at, "'${query.text_of(at)}' is not a type")
+
+    def is_a_type : bool
+        @kind : SymbolKind
+
+        switch kind:
+            case Class:
+            case Struct:
+            case Enum:
+            case Union:
+            case Generic:
+                return true
+
+            default:
+                return false

@@ -1,0 +1,1004 @@
+# hdc.statement_checker.statement_checker -- the statements of a module against
+# the types around them: what a 'return' gives back, what a condition is, what
+# is assigned to what, and what a 'switch' covers.
+#
+# The twin of src/haard/statement_checker/statement_checker.cpp, function by
+# function, and the reasons are written there. It writes nodes too, a tuple
+# assigned element by element and 'a += b' on a class, with what the two
+# lowerers write theirs with.
+import hdc.token.token
+import hdc.ast.ast_node
+import hdc.ast_query.ast_query
+import hdc.compilation.compilation
+import hdc.module.module
+import hdc.sugar.typed_lowerer
+import hdc.symbol_table.symbol_table
+import hdc.type_table.coercion
+import hdc.type_table.type_table
+
+class StatementChecker(TypedLowerer):
+    coercion : Coercion
+
+    # the one expression a closure is, typed with the closure already
+    given_back : Hash<i32, bool>
+
+    # how many loops hold the statement, inside its own function
+    loops : i32
+
+    def set_compilation : void
+        @program : Compilation*
+
+        super.set_compilation(program)
+        coercion.set_compilation(program)
+
+    # Every declaration not walked yet. The list is read before anything is
+    # walked, because a clone made on the way is the next round's, once the type
+    # phase has been through its body (records 0054 and 0055)
+    def check : void
+        @where : i32
+
+        let round = pending(where)
+
+        enter(where)
+        given_back = Hash<i32, bool>()
+        loops = 0
+
+        for node in round:
+            seen.claim(where, node)
+
+            for member in query.get_members(node):
+                seen.claim(where, member)
+
+            walk(node, module->symbols.get_module_scope(), INVALID_TYPE)
+
+    def has_more : bool
+        @where : i32
+
+        return not pending(where).is_empty()
+
+    # the declarations not walked, and the methods cloned into one that was
+    def pending : Array<i32>
+        @where : i32
+
+        let found : Array<i32>
+        let asked : AstQuery
+
+        asked.set_module(compilation->modules[where])
+
+        for node in asked.get_declarations():
+            if not seen.has(where, node):
+                found.add(node)
+                continue
+
+            for member in asked.get_members(node):
+                if not seen.has(where, member):
+                    found.add(member)
+
+        return found
+
+    # 'result' is what the function around gives back
+    def walk : void
+        @node : i32
+        @scope : i32
+        @result : i32
+
+        # not a program yet: its clones are checked (record 0002)
+        if node == 0 or query.is_an_unbound_generic(node):
+            return
+
+        let opened = module->symbols.scope_owned_by(node)
+        let kind = query.kind_of(node)
+        let first = query.first_child(node)
+        let held = loops
+
+        if opened != 0:
+            scope = opened
+
+        switch kind:
+            case Function:
+                result = result_of(node)
+                loops = 0
+                check_ends(query.get_block(node), result, node, "'${query.get_declaration_name(node)}'")
+
+            # what it gives back is in the type the typer recorded. One that
+            # never typed is not walked: why was said already
+            case Closure:
+                let type = module->resolutions.get(node).type
+
+                if type == INVALID_TYPE:
+                    return
+
+                let only = query.get_given_back(node)
+
+                result = module->types.get_arguments(type).pop()
+                loops = 0
+                given_back.add(only, true)
+
+                if only == 0:
+                    check_ends(query.get_block(node), result, node, "this closure")
+
+            case Break:
+                if loops == 0:
+                    module->report(node, "'break' is written outside a loop, where there is nothing to leave")
+
+            case Continue:
+                if loops == 0:
+                    module->report(node, "'continue' is written outside a loop, where there is nothing to go round")
+
+            case Return:
+                check_return(node, scope, result)
+
+            case If:
+            case Elif:
+            case While:
+            case ForCondition:
+                check_condition(first, scope)
+
+            case Switch:
+                check_switch(node, scope)
+
+            case ForIncrement:
+                for child in query.get_children(node):
+                    check_expression(child, scope)
+
+            # An expression on a line of its own is typed for what it does. One
+            # check may rewrite its statement in place, never the block's list
+            case Block:
+                for child in query.get_children(node):
+                    if not given_back.has(child):
+                        check_expression(child, scope)
+
+            default:
+                if is_an_assignment(kind):
+                    check_assignment(node, scope)
+
+        if kind == AstNodeKind.While or kind == AstNodeKind.For or kind == AstNodeKind.ForEach:
+            loops += 1
+
+        # read again, since a check may have made a block of this one
+        for child in query.get_children(node):
+            walk(child, scope, result)
+
+        loops = held
+
+    # Reaching the end of a function that promised a value is an error, but for
+    # a native, whose body the compiler writes and the source says 'pass'
+    def check_ends : void
+        @body : i32
+        @result : i32
+        @at : i32
+        @what : String
+
+        if body == 0 or result == INVALID_TYPE or result == module->types.builtin(BUILTIN_VOID):
+            return
+
+        let first = query.first_child(body)
+
+        if holds_natives() and query.kind_of(first) == AstNodeKind.Pass and query.sibling_of(first) == 0:
+            return
+
+        if terminates(body):
+            return
+
+        if query.kind_of(at) == AstNodeKind.Function:
+            at = query.get_name_node(at)
+
+        module->report(at, "${what} can reach its end without giving back ${typer.name_of(result)}")
+
+    # 'std.low_io' and 'runtime.native'. The support package's intrinsics join
+    # them once it is carried here too (docs/PENDING.md, 2.4)
+    def holds_natives : bool
+        if module->name == "std.low_io":
+            return true
+
+        return module->name == "runtime.native" and module->root == compilation->runtime_root
+
+    # The rules a reader checks by eye: a 'return', an 'if' with an 'else' and
+    # every branch, a 'switch' with nothing left out and every case, and a loop
+    # that runs for ever with no 'break' of its own
+    def terminates : bool
+        @node : i32
+
+        let first = query.first_child(node)
+
+        switch query.kind_of(node):
+            case Return:
+                return true
+
+            case Block:
+                for child in query.get_children(node):
+                    if terminates(child):
+                        return true
+
+                return false
+
+            case If:
+                return every_branch_ends(node)
+
+            case While:
+                return query.kind_of(first) == AstNodeKind.True and not breaks_out(query.sibling_of(first))
+
+            case For:
+                let condition = query.first_child(query.find_child(node, AstNodeKind.ForCondition))
+
+                if condition != 0 and query.kind_of(condition) != AstNodeKind.True:
+                    return false
+
+                return not breaks_out(query.get_block(node))
+
+            case Switch:
+                return every_case_ends(node)
+
+            default:
+                return false
+
+    def every_branch_ends : bool
+        @node : i32
+
+        let otherwise = false
+        let child = query.sibling_of(query.first_child(node))
+
+        while child != 0:
+            let branch = child
+
+            if query.kind_of(child) == AstNodeKind.Elif:
+                branch = query.sibling_of(query.first_child(child))
+            elif query.kind_of(child) == AstNodeKind.Else:
+                branch = query.first_child(child)
+                otherwise = true
+
+            if not terminates(branch):
+                return false
+
+            child = query.sibling_of(child)
+
+        return otherwise
+
+    # an enum's switch leaves nothing out, or was reported for it
+    def every_case_ends : bool
+        @node : i32
+
+        let subject = query.first_child(node)
+        let covered = false
+        let child = query.sibling_of(subject)
+
+        while child != 0:
+            let body = block_of(child)
+
+            if query.kind_of(child) == AstNodeKind.Default:
+                covered = true
+
+            if body != 0 and not terminates(body):
+                return false
+
+            child = query.sibling_of(child)
+
+        if covered:
+            return true
+
+        let given = module->resolutions.get(subject).type
+
+        return given != INVALID_TYPE and typer.is_an_enum(module->types.value_of(given))
+
+    # whether a 'break' in here leaves the loop around it
+    def breaks_out : bool
+        @node : i32
+
+        switch query.kind_of(node):
+            case Break:
+                return true
+
+            case While:
+            case For:
+            case ForEach:
+            case Closure:
+                return false
+
+            default:
+                pass
+
+        for child in query.get_children(node):
+            if breaks_out(child):
+                return true
+
+        return false
+
+    # the block of a case or of a 'default', 0 for a case that runs the next
+    # one's
+    def block_of : i32
+        @one_case : i32
+
+        if query.kind_of(one_case) == AstNodeKind.Default:
+            return query.first_child(one_case)
+
+        return query.sibling_of(query.first_child(one_case))
+
+    def check_return : void
+        @node : i32
+        @scope : i32
+        @result : i32
+
+        let expression = query.first_child(node)
+        let nothing = module->types.builtin(BUILTIN_VOID)
+
+        # no signature was built, and why was said where it is written
+        if result == INVALID_TYPE:
+            return
+
+        if expression == 0:
+            if result != nothing:
+                module->report(node, "expected ${typer.name_of(result)}, found nothing")
+
+            return
+
+        # before it is typed, or a literal would be blamed for not being void
+        if result == nothing:
+            module->report(expression, "expected void, found a value")
+            return
+
+        let given = typer.type_of(index, scope, expression, result)
+
+        if given == INVALID_TYPE:
+            return
+
+        # given back by value, it is copied out of the function (record 0031)
+        if not coercion.may_be_copied(index, result) and not coercion.is_moved(index, given, result) and not typer.is_temporary(expression):
+            module->report(expression, "${typer.name_of(result)} cannot be copied, and giving one back by value copies it")
+            return
+
+        if not coercion.fits(index, given, result):
+            module->report(expression, "expected ${typer.name_of(result)}, found ${typer.name_of(given)}")
+
+    # what it gives back is thrown away, and what is inside it is looked at. The
+    # typer says nothing of a statement
+    def check_expression : void
+        @node : i32
+        @scope : i32
+
+        if not expand_tuple_append(node, scope):
+            typer.type_of(index, scope, node, INVALID_TYPE)
+
+    # '__tsN.append(t)', which only a template string's lowering writes, with t
+    # a tuple: it becomes an append of each element, and of what is between them
+    def expand_tuple_append : bool
+        @node : i32
+        @scope : i32
+
+        let callee = query.first_child(node)
+
+        if query.kind_of(node) != AstNodeKind.Call or query.kind_of(callee) != AstNodeKind.Dot:
+            return false
+
+        let holder = query.first_child(callee)
+        let method = query.sibling_of(holder)
+        let argument = query.first_child(query.sibling_of(callee))
+
+        if query.kind_of(holder) != AstNodeKind.Identifier or not is_a_template(query.text_of(holder)):
+            return false
+
+        if query.kind_of(method) != AstNodeKind.Identifier or query.text_of(method) != "append":
+            return false
+
+        # typing a written value alone would give it a type the call gives it
+        if argument == 0 or query.sibling_of(argument) != 0 or is_written(query.kind_of(argument)):
+            return false
+
+        let reported = module->logger.logs.length()
+        let given = typer.type_of(index, scope, argument, INVALID_TYPE)
+
+        # typing the call would say it twice
+        if module->logger.logs.length() > reported:
+            return true
+
+        let shape = module->types.value_of(given)
+
+        if given == INVALID_TYPE or not module->types.is_a(shape, TypeKind.Tuple):
+            return false
+
+        like = query.token_of(argument)
+
+        let count = module->types.get_arguments(shape).length()
+        let name = like
+        let written : Array<i32>
+
+        # read once an element, so what has no name is given one
+        if query.kind_of(argument) != AstNodeKind.Identifier:
+            let held = shape
+
+            if query.kind_of(argument) != AstNodeKind.Call and query.kind_of(argument) != AstNodeKind.Tuple:
+                held = module->types.reference(shape)
+
+            name = name_for("__tv")
+            written.add(make_local(scope, name, argument, held))
+
+        written.add(make_append(holder, make_text("(")))
+
+        let i = 0
+
+        while i < count:
+            if i > 0:
+                written.add(make_append(holder, make_text(", ")))
+
+            written.add(make_append(holder, make_position(name, i)))
+            i += 1
+
+        written.add(make_append(holder, make_text(")")))
+        rewrite_into_block(node, written)
+
+        return true
+
+    def is_a_template : bool
+        @name : String
+
+        return name.length() >= 4 and name[0] == '_' and name[1] == '_' and name[2] == 't' and name[3] == 's'
+
+    def is_written : bool
+        @kind : AstNodeKind
+
+        switch kind:
+            case IntegerLiteral:
+            case FloatLiteral:
+            case CharLiteral:
+            case StringLiteral:
+            case SymbolLiteral:
+            case True:
+            case False:
+            case NullLiteral:
+                return true
+
+            default:
+                return false
+
+    # '<name>[<position>]', a tuple's field
+    def make_position : i32
+        @name : i32
+        @position : i32
+
+        let written = builder.make_literal(AstNodeKind.IntegerLiteral, make_token(TokenKind.IntegerLiteral, "${position}"))
+
+        return builder.make_index(make_token(TokenKind.LeftSquareBracket, "["), builder.make_identifier(name), written)
+
+    # '<holder>.append(<argument>)'
+    def make_append : i32
+        @holder : i32
+        @argument : i32
+
+        let open = make_token(TokenKind.LeftParenthesis, "(")
+        let method = builder.make_identifier(make_token(TokenKind.Identifier, "append"))
+        let callee = binary(AstNodeKind.Dot, TokenKind.Dot, ".", builder.make_identifier(query.token_of(holder)), method)
+        let arguments = builder.make_arguments(open)
+
+        builder.add_child(arguments, 0, argument)
+
+        return builder.make_call(open, callee, arguments)
+
+    def make_text : i32
+        @text : char*
+
+        return builder.make_literal(AstNodeKind.StringLiteral, make_token(TokenKind.StringLiteral, "\"${text}\""))
+
+    # The statement becomes a block: a copy of the value, whole, before the first
+    # write, so that '(a, b) = (b, a)' swaps, and an assignment an element. What
+    # comes first is 'before', if there is any
+    def split_tuple_assignment : void
+        @node : i32
+        @scope : i32
+        @before : i32
+        @named : i32
+        @value : i32
+        @given : i32
+
+        let count = module->types.get_arguments(module->types.value_of(given)).length()
+        let written : Array<i32>
+        let i = 0
+
+        like = query.token_of(node)
+
+        let name = name_for("__tv")
+
+        if before != 0:
+            written.add(before)
+
+        written.add(make_local(scope, name, cut(value), module->types.value_of(given)))
+
+        while i < count:
+            written.add(binary(AstNodeKind.Assignment, TokenKind.Assignment, "=", make_position(named, i), make_position(name, i)))
+            i += 1
+
+        rewrite_into_block(node, written)
+
+    # 'a += b' written in place as 'a = a + b' (record 0073), and the assignment
+    # given back. A target that is no name is read once, through a reference
+    def as_plain : i32
+        @node : i32
+        @scope : i32
+        @left : i32
+        @plain : Operator&
+
+        let target = query.first_child(node)
+        let value = query.sibling_of(target)
+        let named = query.token_of(target)
+        let local = 0
+
+        like = query.token_of(node)
+        cut(target)
+        cut(value)
+
+        if query.kind_of(target) != AstNodeKind.Identifier:
+            named = name_for("__tc")
+            local = make_local(scope, named, target, module->types.reference(left))
+            target = builder.make_identifier(named)
+
+        let sum = binary(plain.kind, plain.token, plain.text, builder.make_identifier(named), value)
+
+        if local == 0:
+            module->ast.node(node).kind = AstNodeKind.Assignment
+            module->ast.node(node).children = 0
+            builder.add_child(node, builder.add_child(node, 0, target), sum)
+
+            return node
+
+        let assignment = binary(AstNodeKind.Assignment, TokenKind.Assignment, "=", target, sum)
+        let written : Array<i32>
+
+        written.add(local)
+        written.add(assignment)
+        rewrite_into_block(node, written)
+
+        return assignment
+
+    # A switch is a pattern match: every case names a variant of the subject's
+    # enum, once, and together they cover it
+    def check_switch : void
+        @node : i32
+        @scope : i32
+
+        let subject = query.first_child(node)
+        let given = typer.type_of(index, scope, subject, INVALID_TYPE)
+
+        if given == INVALID_TYPE:
+            return
+
+        let entry = module->types.get(module->types.value_of(given))
+
+        if entry.kind == TypeKind.Builtin:
+            check_switch_over_a_value(node, scope, given)
+            return
+
+        if not typer.is_an_enum(module->types.value_of(given)):
+            module->report(subject, "a switch walks an enum, and this is ${typer.name_of(given)}")
+            return
+
+        let holder = compilation->modules[entry.module]
+        let declaration = holder->symbols.candidates[entry.subject].ast_node
+        let theirs : AstQuery
+        let variants : Array<String>
+        let covered : Array<String>
+
+        theirs.set_module(holder)
+
+        for member in theirs.get_variants(declaration):
+            variants.add(theirs.get_declaration_name(member))
+
+        # what the cases above that share this one's block bind, and of what types
+        let group : Array<String>
+        let group_carries : Array<i32>
+        let grouped = false
+        let has_default = false
+        let last = 0
+        let child = query.sibling_of(subject)
+
+        while child != 0:
+            last = child
+            child = query.sibling_of(child)
+
+            if query.kind_of(last) == AstNodeKind.Default:
+                if has_default:
+                    module->report(last, "this switch already has a 'default'")
+
+                has_default = true
+                continue
+
+            let pattern = query.first_child(last)
+            let named = check_pattern(pattern, typer.name_of(given), variants)
+
+            if not named.is_empty():
+                if covered.contains(named):
+                    module->report(pattern, "'${named}' is already covered by this switch")
+
+                covered.add(named)
+
+            let carries = carried_of(holder, declaration, named)
+            let bound : Array<String>
+
+            check_captures(last, carries, named)
+
+            for capture in query.get_captures(last):
+                bound.add(query.text_of(capture))
+
+            # a body shared by cases that bind different names would read one
+            # that some of them never bound
+            if grouped and not same_names(bound, group):
+                module->report(last, "these cases share a block and do not bind the same names")
+            elif grouped and not bound.is_empty() and not same_list(carries, group_carries):
+                module->report(last, "these cases share a block and bind the same names for different types")
+
+            group = bound
+            group_carries = carries
+            grouped = query.sibling_of(pattern) == 0
+
+        check_the_last(last)
+
+        if has_default:
+            return
+
+        let missing : String
+
+        for variant in variants:
+            if not covered.contains(variant):
+                if not missing.is_empty():
+                    missing.append(", ")
+
+                missing.append(variant)
+
+        if not missing.is_empty():
+            module->report(node, "this switch does not cover ${missing} -- every variant, or a 'default'")
+
+    # a case with no block runs the one below it, and the last has none
+    def check_the_last : void
+        @last : i32
+
+        if query.kind_of(last) == AstNodeKind.Case and block_of(last) == 0:
+            module->report(last, "this case has no block, and there is no case after it to share one with")
+
+    # over an integer or a char, where every pattern is a written value and
+    # nothing has to be covered
+    def check_switch_over_a_value : void
+        @node : i32
+        @scope : i32
+        @given : i32
+
+        let subject = query.first_child(node)
+        let which = module->types.get(module->types.value_of(given)).subject
+        let has_default = false
+        let last = 0
+
+        if which == BUILTIN_BOOL or which == BUILTIN_VOID or which == BUILTIN_F32 or which == BUILTIN_F64:
+            module->report(subject, "a switch walks an enum, an integer or a char, and this is ${typer.name_of(given)}")
+            return
+
+        let child = query.sibling_of(subject)
+
+        while child != 0:
+            last = child
+            child = query.sibling_of(child)
+
+            if query.kind_of(last) == AstNodeKind.Default:
+                if has_default:
+                    module->report(last, "this switch already has a 'default'")
+
+                has_default = true
+                continue
+
+            let pattern = query.first_child(last)
+            let kind = query.kind_of(pattern)
+
+            if pattern != 0 and kind != AstNodeKind.IntegerLiteral and kind != AstNodeKind.CharLiteral:
+                module->report(pattern, "a case over ${typer.name_of(given)} is a written value")
+                continue
+
+            typer.type_of(index, scope, pattern, given)
+
+        check_the_last(last)
+
+    # a name for each thing the variant carries, or none at all
+    def check_captures : void
+        @one_case : i32
+        @carries : Array<i32>&
+        @variant : String&
+
+        let count = query.get_captures(one_case).length()
+
+        if count == 0 or variant.is_empty() or count == carries.length():
+            return
+
+        let things = String("things")
+
+        if carries.length() == 1:
+            things = "thing"
+
+        module->report(query.first_child(one_case), "'${variant}' carries ${carries.length()} ${things}, and this takes ${count} apart")
+
+    # in the table of the module that declares the enum
+    def carried_of : Array<i32>
+        @holder : Module*
+        @declaration : i32
+        @variant : String&
+
+        let carries : Array<i32>
+        let theirs : AstQuery
+
+        if variant.is_empty():
+            return carries
+
+        theirs.set_module(holder)
+
+        for member in theirs.get_members(declaration):
+            if theirs.get_declaration_name(member) == variant:
+                let signature = holder->symbols.candidates[holder->symbols.candidate_of(member)].type
+
+                if holder->types.is_a(signature, TypeKind.Function):
+                    carries = holder->types.get_arguments(signature)
+                    carries.pop()
+
+                return carries
+
+        return carries
+
+    # The variant a pattern names, and "" when it names none: 'Idle', the
+    # longer 'Action.Idle', or either with what it carries taken apart
+    def check_pattern : String
+        @pattern : i32
+        @subject : String
+        @variants : Array<String>&
+
+        let named = pattern
+
+        if pattern == 0:
+            return String()
+
+        if query.kind_of(named) == AstNodeKind.Call:
+            named = query.first_child(named)
+
+        if query.kind_of(named) == AstNodeKind.Dot:
+            named = query.sibling_of(query.first_child(named))
+
+        if named == 0 or query.kind_of(named) != AstNodeKind.Identifier:
+            module->report(pattern, "a pattern names a variant of ${subject}")
+            return String()
+
+        let text = query.text_of(named)
+
+        if variants.contains(text):
+            return text
+
+        module->report(named, "${subject} has no variant named '${text}'")
+
+        return String()
+
+    def check_condition : void
+        @node : i32
+        @scope : i32
+
+        if node == 0:
+            return
+
+        let wanted = module->types.builtin(BUILTIN_BOOL)
+        let given = typer.type_of(index, scope, node, wanted)
+
+        # a 'bool&' is the bool it names (record 0035)
+        if given != INVALID_TYPE and module->types.value_of(given) != wanted:
+            module->report(node, "a condition must be bool, and this is ${typer.name_of(given)}")
+
+    # the left side decides, and the right one is asked to be it
+    def check_assignment : void
+        @node : i32
+        @scope : i32
+
+        let types = &module->types
+        let target = query.first_child(node)
+        let value = query.sibling_of(target)
+        let kind = query.kind_of(node)
+        let left = typer.type_of(index, scope, target, INVALID_TYPE)
+
+        if left == INVALID_TYPE:
+            return
+
+        if not typer.is_place(target):
+            module->report(node, "this is a value and not a place, so it cannot be assigned to")
+            return
+
+        # assigning to a reference writes through it
+        left = types->value_of(left)
+        typer.refuse_a_constant(kind, value, left)
+
+        if kind != AstNodeKind.Assignment:
+            if types->is_a(left, TypeKind.Named) and not typer.is_an_enum(left):
+                check_compound(node, scope, left)
+                return
+
+            if types->is_a(left, TypeKind.Pointer):
+                check_pointer_moved(node, scope)
+                return
+
+        if kind == AstNodeKind.PlusAssignment or kind == AstNodeKind.MinusAssignment:
+            if left == types->builtin(BUILTIN_CHAR):
+                check_character_moved(node, scope)
+                return
+
+        # A class may say what assigning to it means (record 0034), and that is
+        # asked before any conversion. '[]' has no type to pick one with
+        let empty = (query.kind_of(value) == AstNodeKind.List or query.kind_of(value) == AstNodeKind.Array) and query.first_child(value) == 0
+
+        if not empty and types->is_a(left, TypeKind.Named):
+            if typer.overloaded(scope, node, left, value, true) != INVALID_TYPE:
+                return
+
+        # what is given to a tuple of references is the values they will name
+        let shape = left
+
+        if types->is_a(left, TypeKind.Tuple):
+            shape = typer.value_shape(left)
+
+        let right = typer.type_of(index, scope, value, shape)
+
+        if right == INVALID_TYPE:
+            return
+
+        # Two tuples of one length and different shapes are assigned an element
+        # at a time, each by its own rule, and so is one of references
+        if types->is_a(left, TypeKind.Tuple) and (shape != left or types->value_of(right) != left):
+            if types->is_a(types->value_of(right), TypeKind.Tuple) and types->get_arguments(left).length() == types->get_arguments(types->value_of(right)).length():
+                let named = query.token_of(target)
+                let local = 0
+
+                # read once an element, so what has no name is given one
+                if query.kind_of(target) != AstNodeKind.Identifier:
+                    like = named
+                    named = name_for("__tw")
+                    local = make_local(scope, named, cut(target), types->reference(left))
+
+                split_tuple_assignment(node, scope, local, named, value, right)
+                return
+
+        if not coercion.may_be_copied(index, left) and not coercion.is_moved(index, right, left):
+            module->report(node, "${typer.name_of(left)} cannot be copied, and an assignment copies one")
+            return
+
+        if not coercion.fits(index, right, left):
+            module->report(node, "cannot assign ${typer.name_of(types->value_of(right))} to ${typer.name_of(left)}")
+
+    # a compound form on a class is the assignment of the operator
+    def check_compound : void
+        @node : i32
+        @scope : i32
+        @left : i32
+
+        let plain : Operator
+
+        if not operator_of(query.kind_of(node), plain):
+            module->report(node, "${typer.name_of(left)} has no '${query.text_of(node)}': a class has no bitwise operators")
+            return
+
+        check_assignment(as_plain(node, scope, left, plain), scope)
+
+    # 'p += n' (record 0076). What it moves by is asked to be nothing, since a
+    # literal on its own is an i32
+    def check_pointer_moved : void
+        @node : i32
+        @scope : i32
+
+        let by = typer.type_of(index, scope, query.sibling_of(query.first_child(node)), INVALID_TYPE)
+        let kind = query.kind_of(node)
+
+        if by == INVALID_TYPE:
+            return
+
+        if kind != AstNodeKind.PlusAssignment and kind != AstNodeKind.MinusAssignment:
+            module->report(node, "a pointer moves with '+=' and '-=' and has no other arithmetic")
+        elif not is_whole(by):
+            module->report(node, "a pointer moves by a whole number, and this is ${typer.name_of(by)}")
+
+    # 'c += n' (record 0079), and another char on the right is still taken
+    def check_character_moved : void
+        @node : i32
+        @scope : i32
+
+        let by = typer.type_of(index, scope, query.sibling_of(query.first_child(node)), INVALID_TYPE)
+
+        if by == INVALID_TYPE or is_whole(by) or module->types.value_of(by) == module->types.builtin(BUILTIN_CHAR):
+            return
+
+        module->report(node, "a character moves by a whole number, and this is ${typer.name_of(by)}")
+
+    def is_whole : bool
+        @type : i32
+
+        let entry = module->types.get(module->types.value_of(type))
+
+        return entry.kind == TypeKind.Builtin and is_a_whole_number(entry.subject)
+
+    # what a function gives back, the last of its signature
+    def result_of : i32
+        @function : i32
+
+        let signature = module->symbols.candidates[module->symbols.candidate_of(function)].type
+
+        if not module->types.is_a(signature, TypeKind.Function):
+            return INVALID_TYPE
+
+        return module->types.get_arguments(signature).pop()
+
+# the operator a compound form is written with
+struct Operator:
+    kind : AstNodeKind
+    token : TokenKind
+    text : char*
+
+# false for a form a class has no operator for
+def operator_of : bool
+    @kind : AstNodeKind
+    @plain : Operator&
+
+    switch kind:
+        case PlusAssignment:
+            fill(plain, AstNodeKind.Plus, TokenKind.Plus, "+")
+
+        case MinusAssignment:
+            fill(plain, AstNodeKind.Minus, TokenKind.Minus, "-")
+
+        case TimesAssignment:
+            fill(plain, AstNodeKind.Times, TokenKind.Times, "*")
+
+        case DivisionAssignment:
+            fill(plain, AstNodeKind.Division, TokenKind.Division, "/")
+
+        case IntegerDivisionAssignment:
+            fill(plain, AstNodeKind.IntegerDivision, TokenKind.IntegerDivision, "//")
+
+        case ModuloAssignment:
+            fill(plain, AstNodeKind.Modulo, TokenKind.Modulo, "%")
+
+        default:
+            return false
+
+    return true
+
+def fill : void
+    @plain : Operator&
+    @kind : AstNodeKind
+    @token : TokenKind
+    @text : char*
+
+    plain.kind = kind
+    plain.token = token
+    plain.text = text
+
+def same_names : bool
+    @left : Array<String>&
+    @right : Array<String>&
+
+    if left.length() != right.length():
+        return false
+
+    let i = 0
+
+    while i < left.length():
+        if left[i] != right[i]:
+            return false
+
+        i += 1
+
+    return true
+
+def is_an_assignment : bool
+    @kind : AstNodeKind
+
+    switch kind:
+        case Assignment:
+        case PlusAssignment:
+        case MinusAssignment:
+        case TimesAssignment:
+        case DivisionAssignment:
+        case IntegerDivisionAssignment:
+        case ModuloAssignment:
+        case BitwiseAndAssignment:
+        case BitwiseOrAssignment:
+        case BitwiseXorAssignment:
+        case BitwiseLeftShiftAssignment:
+        case BitwiseRightShiftAssignment:
+        case BitwiseUnsignedRightShiftAssignment:
+            return true
+
+        default:
+            return false

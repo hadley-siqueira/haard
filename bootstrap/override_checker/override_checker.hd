@@ -1,0 +1,559 @@
+# hdc.override_checker.override_checker -- what a declaration may be beside the
+# others: a method against the one it overrides, a name against another of its
+# scope, and what a struct and a union may hold.
+#
+# The twin of src/haard/override_checker/override_checker.cpp, function by
+# function, and the reasons are written there. It walks the symbol table, once
+# every module is typed.
+import hdc.ast.ast_node
+import hdc.ast_query.ast_query
+import hdc.compilation.compilation
+import hdc.module.module
+import hdc.name_resolver.name_resolver
+import hdc.string_table.string_table
+import hdc.symbol_table.symbol_table
+import hdc.type_table.type_builder
+import hdc.type_table.type_namer
+import hdc.type_table.type_table
+
+class OverrideChecker:
+    compilation : Compilation*
+    builder : TypeBuilder
+    namer : TypeNamer
+    query : AstQuery
+    module : Module*
+    index : i32
+
+    # the declarations 'has_no_lifetime' is inside, so that a type holding
+    # itself by value ends the walk
+    walking : Array<Candidacy>
+
+    def init : void
+        compilation = null
+        module = null
+        index = 0
+
+    def set_compilation : void
+        @program : Compilation*
+
+        compilation = program
+        builder.set_compilation(program)
+        namer.compilation = program
+
+    def check : void
+        @where : i32
+
+        index = where
+        module = compilation->modules[where]
+        query.set_module(module)
+
+        let table = &module->symbols
+        let candidate = 1
+
+        while candidate < table->candidates.length():
+            switch table->candidates[candidate].kind:
+                case Class:
+                case Struct:
+                case Union:
+                    check_layout(candidate)
+                    check_class(candidate)
+
+                default:
+                    pass
+
+            candidate += 1
+
+        check_duplicates()
+
+    # One scope holds one declaration of a name, but for functions of different
+    # parameters (record 0012). Each repeat is reported where it is, once
+    def check_duplicates : void
+        let table = &module->symbols
+        let scope = 1
+
+        while scope < table->scopes.length():
+            let at = table->scopes[scope].symbols
+
+            while at != 0:
+                let seen : Array<i32>
+                let one = table->symbols[at].candidates
+
+                while one != 0:
+                    # a pattern's name that is a variant declares nothing
+                    if not module->is_unnamed(one):
+                        if repeats(seen, one):
+                            report_repeated(one)
+
+                        seen.add(one)
+
+                    one = table->candidates[one].next
+
+                at = table->symbols[at].next
+
+            scope += 1
+
+    def repeats : bool
+        @seen : Array<i32>&
+        @candidate : i32
+
+        for earlier in seen:
+            if same_declaration(earlier, candidate):
+                return true
+
+        return false
+
+    def report_repeated : void
+        @candidate : i32
+
+        let found = module->symbols.candidates[candidate]
+        let name = query.get_declaration_name(found.ast_node)
+        let at = query.get_name_node(found.ast_node)
+
+        if found.kind == SymbolKind.Function:
+            module->report(at, "'${name}' is already declared here with the same parameters")
+        else:
+            module->report(at, "'${name}' is already declared in this scope")
+
+    # whether two declarations of one name in one scope cannot both stand
+    def same_declaration : bool
+        @first : i32
+        @second : i32
+
+        let one = module->symbols.candidates[first]
+        let other = module->symbols.candidates[second]
+
+        if one.kind != SymbolKind.Function or other.kind != SymbolKind.Function:
+            return true
+
+        # a signature that did not build was reported where it is written
+        if not module->types.is_a(one.type, TypeKind.Function) or not module->types.is_a(other.type, TypeKind.Function):
+            return false
+
+        let left = parameters_of(index, first)
+        let right = parameters_of(index, second)
+
+        return same_list(left, right)
+
+    def check_class : void
+        @candidate : i32
+
+        let table = &module->symbols
+        let found = table->candidates[candidate]
+        let body = table->scope_owned_by(found.ast_node)
+
+        if body == 0:
+            return
+
+        let at = table->scopes[body].symbols
+
+        while at != 0:
+            let member = table->symbols[at].candidates
+
+            while member != 0:
+                if table->candidates[member].kind == SymbolKind.Field:
+                    check_field(member, found.base)
+                elif table->candidates[member].kind == SymbolKind.Function and table->candidates[member].type != INVALID_TYPE:
+                    if not check_construction(member):
+                        check_override(member, found.base)
+
+                member = table->candidates[member].next
+
+            at = table->symbols[at].next
+
+    # two fields of one name are two pieces of memory, and nothing in the source
+    # says which a method reads
+    def check_field : void
+        @field : i32
+        @base : i32
+
+        let owner = declared_above(field, base)
+
+        if owner.candidate != 0:
+            module->report(name_node_of(field), "${name_of_declaration(owner)} already declares this field")
+
+    def check_override : void
+        @method : i32
+        @base : i32
+
+        let holder = candidacy(0, 0)
+        let above = overridden_by(method, base, holder)
+
+        if above.candidate == 0:
+            return
+
+        let name = query.get_declaration_name(module->symbols.candidates[method].ast_node)
+
+        # a struct has no vtable, and its methods are not virtual (record 0065)
+        if kind_of_candidate(holder) == SymbolKind.Struct and name != "init" and name != "destroy":
+            module->report(name_node_of(method), "${qualified(above)} is a method of a struct, which is not virtual and cannot be overridden")
+            return
+
+        let mine = result_of(index, method)
+        let theirs = result_of(above.module, above.candidate)
+
+        if may_give_back(mine, theirs):
+            return
+
+        module->report(name_node_of(method), "this overrides ${qualified(above)}, which gives back ${name_of(theirs)}, and gives back ${name_of(mine)}")
+
+    # what a union and a struct may be made of (records 0064 and 0065)
+    def check_layout : void
+        @candidate : i32
+
+        let table = &module->symbols
+        let found = table->candidates[candidate]
+        let at = query.get_name_node(found.ast_node)
+        let base = SymbolKind.None
+
+        if module->types.is_a(found.base, TypeKind.Named):
+            let entry = module->types.get(found.base)
+
+            base = kind_of_candidate(candidacy(entry.module, entry.subject))
+
+        if found.kind == SymbolKind.Union and found.base != INVALID_TYPE:
+            module->report(at, "a union cannot derive from anything")
+        elif base == SymbolKind.Union:
+            module->report(at, "nothing can derive from a union")
+        elif found.kind == SymbolKind.Struct and base == SymbolKind.Class:
+            module->report(at, "a struct cannot derive from a class: a struct has no vtable, and a class has one")
+
+        if found.kind != SymbolKind.Union:
+            return
+
+        let given = false
+
+        for member in query.get_members(found.ast_node):
+            if query.kind_of(member) != AstNodeKind.Field:
+                continue
+
+            let type = type_of_member(module, member)
+
+            if type != INVALID_TYPE and not has_no_lifetime(index, type):
+                module->report(query.get_name_node(member), "a union cannot hold ${name_of(type)}: nothing says which field is alive, so nothing could make, copy or end it")
+
+            if query.get_binding_expression(member) == 0:
+                continue
+
+            if given:
+                module->report(query.get_name_node(member), "only one field of a union may be given a value: it is the one alive when the union is made")
+
+            given = true
+
+    # whether nothing has to run to make, copy or end a value of this type, in
+    # that module's table
+    def has_no_lifetime : bool
+        @owner : i32
+        @type : i32
+
+        let types = &compilation->modules[owner]->types
+        let entry = types->get(type)
+
+        switch entry.kind:
+            # a generic's own fields are asked about again in each clone
+            case Builtin:
+            case Pointer:
+            case Generic:
+                return true
+
+            # 'T[]' is an Array<T>, and 'T[4]' four of T
+            case Array:
+                return entry.subject != NO_LENGTH and has_no_lifetime(owner, types->first_argument(type))
+
+            case Named:
+                pass
+
+            default:
+                return false
+
+        let who = candidacy(entry.module, entry.subject)
+        let kind = kind_of_candidate(who)
+
+        # a class has a vtable, and so a constructor that sets it
+        if kind == SymbolKind.Class:
+            return false
+
+        if kind == SymbolKind.Enum:
+            return carries_nothing(who)
+
+        for already in walking:
+            if already.module == who.module and already.candidate == who.candidate:
+                return true
+
+        walking.add(who)
+
+        let plain = is_plain(who)
+
+        walking.pop()
+
+        return plain
+
+    # an enum that carries nothing is a whole number
+    def carries_nothing : bool
+        @who : Candidacy
+
+        let holder = compilation->modules[who.module]
+        let theirs : AstQuery
+
+        theirs.set_module(holder)
+
+        for member in theirs.get_members(holder->symbols.candidates[who.candidate].ast_node):
+            if theirs.kind_of(member) == AstNodeKind.Field and theirs.get_written_type(member) != 0:
+                return false
+
+        return true
+
+    # an 'init', a 'destroy' or a field given a value is something that runs,
+    # and so is a base or a field that has one
+    def is_plain : bool
+        @who : Candidacy
+
+        let holder = compilation->modules[who.module]
+        let found = holder->symbols.candidates[who.candidate]
+        let theirs : AstQuery
+
+        theirs.set_module(holder)
+
+        if found.base != INVALID_TYPE and not has_no_lifetime(who.module, found.base):
+            return false
+
+        for member in theirs.get_members(found.ast_node):
+            let kind = theirs.kind_of(member)
+
+            if kind == AstNodeKind.Function:
+                let name = theirs.get_declaration_name(member)
+
+                if name == "init" or name == "destroy":
+                    return false
+
+            if kind != AstNodeKind.Field:
+                continue
+
+            if theirs.get_binding_expression(member) != 0:
+                return false
+
+            let type = type_of_member(holder, member)
+
+            if type != INVALID_TYPE and not has_no_lifetime(who.module, type):
+                return false
+
+        return true
+
+    def type_of_member : i32
+        @holder : Module*
+        @member : i32
+
+        let field = holder->symbols.candidate_of(member)
+
+        if field == 0:
+            return INVALID_TYPE
+
+        return holder->symbols.candidates[field].type
+
+    # An 'init' and a 'destroy' are run by something with nowhere to put what
+    # they give back. Whether it reported, so that one mistake is one error
+    def check_construction : bool
+        @method : i32
+
+        let name = query.get_declaration_name(module->symbols.candidates[method].ast_node)
+
+        if name != "init" and name != "destroy":
+            return false
+
+        let result = result_of(index, method)
+
+        if result == INVALID_TYPE or result == module->types.builtin(BUILTIN_VOID):
+            return false
+
+        let article = String("a")
+
+        if name == "init":
+            article = "an"
+
+        module->report(name_node_of(method), "${article} '${name}' gives back nothing, and this gives back ${name_of(result)}")
+
+        return true
+
+    # every class above, nearest first. One reached twice is a cycle, which
+    # nothing rejects yet
+    def bases_of : Array<Candidacy>
+        @base : i32
+
+        let chain : Array<Candidacy>
+
+        while module->types.is_a(base, TypeKind.Named):
+            let entry = module->types.get(base)
+
+            for already in chain:
+                if already.module == entry.module and already.candidate == entry.subject:
+                    return chain
+
+            chain.add(candidacy(entry.module, entry.subject))
+            base = builder.translate(index, entry.module, compilation->modules[entry.module]->symbols.candidates[entry.subject].base)
+
+        return chain
+
+    # what that class declares under this name, the first of the list and 0 for
+    # none. The name means nothing in its module until it is looked for there
+    def declared_in : i32
+        @who : Candidacy
+        @name : String&
+
+        let holder = compilation->modules[who.module]
+        let table = &holder->symbols
+        let interned = holder->strings.find(hash_name(name), name)
+        let body = table->scope_owned_by(table->candidates[who.candidate].ast_node)
+
+        if interned == INVALID_STRING or body == 0:
+            return 0
+
+        return table->symbols[table->find(body, interned)].candidates
+
+    # The method above with the same parameters, which is record 0020's rule,
+    # the first one going up. 'holder' is given the class that declares it
+    def overridden_by : Candidacy
+        @method : i32
+        @base : i32
+        @holder : Candidacy&
+
+        let name = query.get_declaration_name(module->symbols.candidates[method].ast_node)
+        let wanted = parameters_of(index, method)
+
+        for above in bases_of(base):
+            let table = &compilation->modules[above.module]->symbols
+            let one = declared_in(above, name)
+
+            while one != 0:
+                if table->candidates[one].kind == SymbolKind.Function and table->candidates[one].type != INVALID_TYPE:
+                    let taken = parameters_of(above.module, one)
+
+                    if same_list(taken, wanted):
+                        holder = above
+                        return candidacy(above.module, one)
+
+                one = table->candidates[one].next
+
+        return candidacy(0, 0)
+
+    # the nearest class above that declares a FIELD of this name
+    def declared_above : Candidacy
+        @field : i32
+        @base : i32
+
+        let name = query.get_declaration_name(module->symbols.candidates[field].ast_node)
+
+        for above in bases_of(base):
+            let table = &compilation->modules[above.module]->symbols
+            let one = declared_in(above, name)
+
+            while one != 0:
+                if table->candidates[one].kind == SymbolKind.Field:
+                    return above
+
+                one = table->candidates[one].next
+
+        return candidacy(0, 0)
+
+    # the same type, or a pointer or a reference to something derived from what
+    # the base gives back. Never a value: the caller made room for the base
+    def may_give_back : bool
+        @derived : i32
+        @base : i32
+
+        if derived == base or derived == INVALID_TYPE or base == INVALID_TYPE:
+            return true
+
+        let types = &module->types
+        let kind = types->get(derived).kind
+
+        if kind != types->get(base).kind:
+            return false
+
+        if kind != TypeKind.Pointer and kind != TypeKind.Reference:
+            return false
+
+        return derives(types->first_argument(derived), types->first_argument(base))
+
+    # strictly: a class does not derive from itself, and a walk longer than the
+    # table has types went round
+    def derives : bool
+        @from : i32
+        @to : i32
+
+        let steps = 0
+
+        while from != INVALID_TYPE and steps <= module->types.get_count():
+            if from == to:
+                return steps > 0
+
+            let entry = module->types.get(from)
+
+            if entry.kind != TypeKind.Named:
+                return false
+
+            from = builder.translate(index, entry.module, compilation->modules[entry.module]->symbols.candidates[entry.subject].base)
+            steps += 1
+
+        return false
+
+    # in this module's table, and without what it gives back, which is the last
+    def parameters_of : Array<i32>
+        @owner : i32
+        @candidate : i32
+
+        let holder = compilation->modules[owner]
+        let written = holder->types.get_arguments(holder->symbols.candidates[candidate].type)
+
+        written.pop()
+
+        return builder.translate_all(index, owner, written)
+
+    def result_of : i32
+        @owner : i32
+        @candidate : i32
+
+        let holder = compilation->modules[owner]
+        let written = holder->types.get_arguments(holder->symbols.candidates[candidate].type)
+
+        return builder.translate(index, owner, written.pop())
+
+    # 'Class.method'
+    def qualified : String
+        @who : Candidacy
+
+        let holder = compilation->modules[who.module]
+        let table = &holder->symbols
+        let declaration = table->candidates[who.candidate].ast_node
+        let theirs : AstQuery
+        let owner = table->scopes[table->scopes[table->scope_owned_by(declaration)].parent].owner
+
+        theirs.set_module(holder)
+
+        if owner == 0:
+            return theirs.get_declaration_name(declaration)
+
+        return "${theirs.get_declaration_name(owner)}.${theirs.get_declaration_name(declaration)}"
+
+    def name_of_declaration : String
+        @who : Candidacy
+
+        let holder = compilation->modules[who.module]
+        let theirs : AstQuery
+
+        theirs.set_module(holder)
+
+        return theirs.get_declaration_name(holder->symbols.candidates[who.candidate].ast_node)
+
+    def kind_of_candidate : SymbolKind
+        @who : Candidacy
+
+        return compilation->modules[who.module]->symbols.candidates[who.candidate].kind
+
+    def name_of : String
+        @type : i32
+
+        return namer.name_of(index, type)
+
+    def name_node_of : i32
+        @candidate : i32
+
+        return query.get_name_node(module->symbols.candidates[candidate].ast_node)

@@ -1,0 +1,43 @@
+# hdc.tools.check_program -- one project, and what every phase said about it.
+#
+# The twin of the check.cpp of tests/use_resolver, tests/statement_checker and
+# tests/override_checker, which are the same program three times.
+import std.path
+import hdc.source.source_file
+import hdc.compilation.compilation
+import hdc.tools.text
+
+def main : i32
+    @args : String[]
+
+    if args.length() < 2:
+        println("usage: check_program <case directory>")
+        return 2
+
+    let directory = args[1]
+    let table = join(directory, "table.tbl")
+    let compilation : Compilation
+    let naming : SourceFile
+
+    if exists(table) and not compilation.set_roots(table):
+        println("table error: ${compilation.error}")
+        return 0
+
+    if not naming.open(join(directory, "entry").text()):
+        println("check_program: ${directory} names no entry")
+        return 2
+
+    compilation.build(join(directory, naming.line_text(1)))
+
+    # both spellings the case can be reached by are this machine's
+    let text = compilation.text_of_diagnostics()
+
+    text = without(text, canonical(directory) + String("/"))
+    text = without(text, directory + String("/"))
+
+    if text.is_empty():
+        println("no diagnostics")
+    else:
+        print(text)
+
+    return 0

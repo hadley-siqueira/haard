@@ -9,6 +9,12 @@ class Claims:
         for one in by_module:
             delete one
 
+    def has : bool
+        @index : i32
+        @node : i32
+
+        return index < by_module.length() and by_module[index]->has(node)
+
     # true the first time a node is asked about, and never again
     def claim : bool
         @index : i32

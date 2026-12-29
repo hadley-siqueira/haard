@@ -356,6 +356,18 @@ class AstQuery:
 
         return names
 
+    # the identifier a declaration is named with, which has a token to point
+    # at, and the declaration when it wraps none
+    def get_name_node : i32
+        @declaration : i32
+
+        let wrapper = first_child(declaration)
+
+        if kind_of(wrapper) != AstNodeKind.BindingName or first_child(wrapper) == 0:
+            return declaration
+
+        return first_child(wrapper)
+
     # The name hangs two levels down: a BindingName carries no token of its
     # own, it wraps the Identifier that does
     def get_declaration_name : String

@@ -16,6 +16,9 @@ instruction* (5.1: built, record 0084).
 Taken off on 2026-12-15: *a pointer converted to a whole number is not lowered* (built by
 `87f5057`, case `pointers_and_numbers_either_way`).
 
+Taken off on 2026-12-29: *cases of `tests/compilation` and `tests/type_table` compared in
+part by the bootstrap* (6.3: the checks are written in Haard, and every case is compared whole).
+
 Taken off on 2026-12-22: *an error in a clone's field is reported twice* (one mistake is
 said once, record 0003, amended).
 
@@ -38,7 +41,7 @@ against `**`* (record 0057 amended), and *a class value given to a `T&` of
 its base is copied on the C++ path* (fixed in `Emitter::emit_conversion`,
 case `a_derived_class_is_its_base_by_reference`).
 
-## Where we stopped (2026-12-22)
+## Where we stopped (2026-12-29)
 
 The assembler and the runtime of record 0084 are built, in `toolchain/`, x86-64 only (steps 1
 and 2 of the record's order), and in `make check`. Step 3, the back end in `hdc`, is built
@@ -56,8 +59,9 @@ Record 0084's bootstrap, steps 2 and 3, is built (2026-12-21): `hdc --emit-asm` 
 `hasm`, which assembles itself natively into the same bytes and passes its own suite
 (`toolchain/hasm/tests/bootstrap.sh`, in `make check`). `bootstrap/` (`hdc` in Haard)
 went past the parser on 2026-12-22: `AstQuery`, the finder, the manifests, the module
-loop, the string table, the symbol table, the sugar, and the whole type phase. Next
-there, the checks. The other choice is a round of the small bugs of section 1.
+loop, the string table, the symbol table, the sugar, and the whole type phase; and the
+three checks on 2026-12-29, which closes its front end. Next there, a back end and the
+driver. The other choice is a round of the small bugs of section 1.
 
 ## 1. Bugs and gaps: the front end and the C++ path
 
@@ -142,6 +146,10 @@ there, the checks. The other choice is a round of the small bugs of section 1.
    `tests/ir_layout/cases/a_struct_that_holds_itself_has_no_size` is one, and the IR
    says it has no size. The front end should refuse it. Found 2026-12-22 by the
    address sanitizer.
+
+19. **Two classes that derive from each other are refused by nothing in the front end**:
+   every walk up the bases stops (record 0020, amended 2026-12-29), and what comes of it
+   is an error about something else, or the emitter's. Found 2026-12-29.
 
 ## 2. Decided, not built
 
@@ -235,11 +243,6 @@ there, the checks. The other choice is a round of the small bugs of section 1.
    `weakly_canonical`, sees one. Resolving one needs a native for `readlink`.
 2. **`__fs_next_entry` reads no type from the directory**: `std.file` asks `__fs_stat`
    of each name a caller wants to know about, one system call a name.
-
-3. **Three cases of `tests/compilation` and nineteen of `tests/type_table` are compared
-   in part**: their goldens show what the checks say, which are not written in Haard yet.
-   `bootstrap/tests/run.sh` names them in `later` and `unchecked`, and each fails there the
-   day it could be compared whole.
 
 ## 7. The agenda (`docs/design/README.md`)
 

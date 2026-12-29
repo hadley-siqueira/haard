@@ -1,6 +1,6 @@
-# hdc.tools.type_expressions -- programs with every expression given a type and
-# every name in it a declaration, every loop and every 'switch' that has to be
-# one taken apart, and no phase after that.
+# hdc.tools.type_expressions -- programs after every phase, node by node: each
+# expression with its type, each name in it with its declaration, and what the
+# lowerers and the checks wrote.
 #
 # The twin of ../tests/type_expressions.cpp, and its output is the same byte for
 # byte: each name with its type, the tree with what every node of it was found
@@ -55,13 +55,7 @@ def show : void
 
     program.build(entry)
 
-    let walker : Walker
     let i = 0
-
-    walker.set_compilation(&program, &program.types)
-
-    while walker.walk_all():
-        program.infer_types()
 
     while i < program.modules.length():
         if program.modules[i]->parsed:
@@ -72,168 +66,6 @@ def show : void
         i += 1
 
     print(program.text_of_diagnostics())
-
-# Types what stands in a statement, the way a checker of statements would and
-# with nothing checked
-class Walker:
-    program : Compilation*
-    typer : ExpressionTyper
-    module : Module*
-    index : i32
-    query : AstQuery
-    done : Hash<i32, bool>
-
-    def init : void
-        program = null
-
-    def set_compilation : void
-        @which : Compilation*
-        @types : TypeCollector*
-
-        program = which
-        typer.set_compilation(which)
-        typer.set_collector(types)
-
-    # every declaration, and every method cloned into one, not walked yet
-    def walk_all : bool
-        let worked = false
-
-        index = 0
-
-        while index < program->modules.length():
-            module = program->modules[index]
-            query.set_module(module)
-            typer.set_module(index)
-
-            if module->parsed:
-                for node in query.get_declarations():
-                    worked = walk_once(node) or worked
-
-                    for member in query.get_members(node):
-                        worked = walk_once(member) or worked
-
-            index += 1
-
-        return worked
-
-    def walk_once : bool
-        @node : i32
-
-        let key = node * 128 + index
-
-        if done.has(key):
-            return false
-
-        done.add(key, true)
-
-        if query.kind_of(node) == AstNodeKind.Function:
-            walk(node, scope_around(node), INVALID_TYPE)
-
-        return true
-
-    def scope_around : i32
-        @node : i32
-
-        return module->symbols.scopes[module->symbols.scope_owned_by(node)].parent
-
-    def walk : void
-        @node : i32
-        @scope : i32
-        @result : i32
-
-        let opened = module->symbols.scope_owned_by(node)
-        let first = query.first_child(node)
-
-        # not a program yet (record 0002)
-        if query.is_an_unbound_generic(node):
-            return
-
-        if opened != 0:
-            scope = opened
-
-        switch query.kind_of(node):
-            case Function:
-                result = result_of(module->symbols.candidates[module->symbols.candidate_of(node)].type)
-
-            case Closure:
-                result = result_of(module->resolutions.get(node).type)
-
-            case Return:
-                typer.type_of(index, scope, first, result)
-
-            case If:
-            case Elif:
-            case While:
-            case ForCondition:
-                typer.type_of(index, scope, first, module->types.builtin(BUILTIN_BOOL))
-
-            case Switch:
-                typer.type_of(index, scope, first, INVALID_TYPE)
-
-            case ForHead:
-                for child in query.get_children(node):
-                    if query.kind_of(child) == AstNodeKind.In:
-                        typer.type_of(index, scope, query.sibling_of(query.first_child(child)), INVALID_TYPE)
-
-            case Block:
-            case ForIncrement:
-                for child in query.get_children(node):
-                    if not query.is_a_statement(query.kind_of(child)):
-                        typer.type_of(index, scope, child, INVALID_TYPE)
-
-            default:
-                if is_an_assignment(query.kind_of(node)):
-                    assign(node, scope)
-
-        for child in query.get_children(node):
-            walk(child, scope, result)
-
-    def result_of : i32
-        @type : i32
-
-        if not module->types.is_a(type, TypeKind.Function):
-            return INVALID_TYPE
-
-        return module->types.get_arguments(type).pop()
-
-    def assign : void
-        @node : i32
-        @scope : i32
-
-        let left = query.first_child(node)
-        let right = query.sibling_of(left)
-        let to = module->types.value_of(typer.type_of(index, scope, left, INVALID_TYPE))
-
-        typer.type_of(index, scope, right, to)
-
-        if module->types.is_a(to, TypeKind.Named):
-            typer.overloaded(scope, node, to, right, true)
-        else:
-            typer.refuse_a_constant(query.kind_of(node), right, to)
-
-        typer.given_to(right, to)
-
-    def is_an_assignment : bool
-        @kind : AstNodeKind
-
-        switch kind:
-            case Assignment:
-            case PlusAssignment:
-            case MinusAssignment:
-            case TimesAssignment:
-            case DivisionAssignment:
-            case IntegerDivisionAssignment:
-            case ModuloAssignment:
-            case BitwiseAndAssignment:
-            case BitwiseOrAssignment:
-            case BitwiseXorAssignment:
-            case BitwiseLeftShiftAssignment:
-            case BitwiseRightShiftAssignment:
-            case BitwiseUnsignedRightShiftAssignment:
-                return true
-
-            default:
-                return false
 
 def print_names : void
     @program : Compilation*

@@ -1,9 +1,7 @@
 # hdc.tools.show_types -- one project with the type of every declaration, and
 # then what was said about it.
 #
-# The twin of tests/type_table/types.cpp, which prints after every phase: what
-# the checks say and the types only they make are not here yet, and
-# tests/run.sh says how each golden is read until they are.
+# The twin of tests/type_table/types.cpp, which prints after every phase.
 import std.path
 import hdc.ast_query.ast_query
 import hdc.source.source_file

@@ -3,15 +3,18 @@
 #
 # The twin of src/haard/compilation/, as far as the phases written in Haard
 # go: scan, parse, follow the imports, take the sugar apart, collect the
-# symbols, and give every declaration its type, with the loops and the switches
-# taken apart. The checks take their places in 'build' as they are written, and
-# so does the support package (docs/PENDING.md, 2.4).
+# symbols, give every declaration its type, with the loops and the switches
+# taken apart, and check it all. The support package takes its place in 'build'
+# once it can be carried (docs/PENDING.md, 2.4).
 import hdc.module.module
 import hdc.scanner.scanner
 import hdc.parser.parser
 import hdc.ast_query.ast_query
 import hdc.module_finder.module_finder
 import hdc.manifest.package_loader
+import hdc.name_resolver.use_resolver
+import hdc.override_checker.override_checker
+import hdc.statement_checker.statement_checker
 import hdc.string_table.string_table
 import hdc.sugar.sugar_lowerer
 import hdc.sugar.switch_lowerer
@@ -139,6 +142,11 @@ class Compilation:
 
         if not parsing_only:
             collect_types()
+
+            if not written_only:
+                resolve_uses()
+                check_statements()
+                check_overrides()
 
         return not has_errors()
 
@@ -366,6 +374,62 @@ class Compilation:
                     grew = true
 
                 i += 1
+
+    def resolve_uses : void
+        let uses : UseResolver
+        let i = 0
+
+        uses.set_compilation(this)
+
+        while i < modules.length():
+            if modules[i]->parsed:
+                uses.resolve(i)
+
+            i += 1
+
+    # A call checked here may make a clone, after its module's turn has passed,
+    # so the types and the checks come round again while there is one (record
+    # 0054)
+    def check_statements : void
+        let statements : StatementChecker
+        let grew = true
+
+        statements.set_compilation(this)
+        statements.set_collector(&types)
+
+        while grew:
+            let i = 0
+
+            grew = false
+
+            while i < modules.length():
+                if modules[i]->parsed:
+                    statements.check(i)
+
+                i += 1
+
+            i = 0
+
+            while i < modules.length():
+                if modules[i]->parsed and statements.has_more(i):
+                    grew = true
+
+                i += 1
+
+            if grew:
+                infer_types()
+
+    def check_overrides : void
+        let overrides : OverrideChecker
+        let i = 0
+
+        overrides.set_compilation(this)
+
+        while i < modules.length():
+            if modules[i]->parsed:
+                overrides.check(i)
+
+            i += 1
 
     def report : void
         @module : Module*

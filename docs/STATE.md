@@ -93,11 +93,13 @@ half followed, **expressions and overloads** (`ExpressionTyper`,
 found seven bugs in `hdc`, fixed (records 0018, 0037, 0039, 0043 and 0067,
 amended). And the two passes that take a **`for x in` and a `switch`** apart
 (`ForEachLowerer`, `SwitchLowerer`), which closes the type phase: the same
-comparison now holds the whole tree, and `tests/type_table` judges it, 19 of
-its cases in part until the checks are written. Reading them found seven more in
+comparison now holds the whole tree, and `tests/type_table` judges it. Reading them found seven more in
 `hdc`, fixed (records 0003, 0027, 0039 and 0043, amended): the largest is that
 the body of a generic was inferred with its `T` unbound, so `let k = x.get()`
-in one was refused.
+in one was refused. On 2026-12-29 the **checks** (`UseResolver`,
+`StatementChecker`, `OverrideChecker`), which close the front end: every case is
+compared whole, and the tree is compared after every phase. They found one more,
+fixed: two classes that derive from each other hung `hdc` (record 0020, amended).
 See `bootstrap/README.md`.
 
 **A tuple is a struct the compiler writes**, since 2026-10-07 -- record 0067,

@@ -2,8 +2,7 @@
 # it made.
 #
 # The twin of tests/compilation/build.cpp, which says what a case directory
-# holds. The output is the same byte for byte, but for the diagnostics of the
-# phases that are not written in Haard yet: tests/run.sh names those cases.
+# holds. The output is the same byte for byte.
 import std.path
 import hdc.module.module
 import hdc.scanner.scanner

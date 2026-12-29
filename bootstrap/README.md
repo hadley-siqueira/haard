@@ -1,13 +1,13 @@
 # hdc, in Haard
 
 The Haard compiler written in Haard. **The scanner, the parser, the module
-loop, the sugar, the symbol table and the types**: a program is read from its
-table or its manifests, every module it reaches is found, scanned, parsed, its
-sugar taken apart and its names collected, and every declaration and every
-expression has its type, and every name the declaration it means, with its loops
-and its switches taken apart. They are judged by the C++ compiler's own suites,
-618 cases, byte for byte but for 22 whose goldens show what phases not written
-here yet say.
+loop, the sugar, the symbol table, the types and the checks**: a program is
+read from its table or its manifests, every module it reaches is found, scanned,
+parsed, its sugar taken apart and its names collected, and every declaration and
+every expression has its type, and every name the declaration it means, with its
+loops and its switches taken apart, and what is wrong with it is said. That is the
+whole front end. It is judged by the C++ compiler's own suites, 672 cases, byte
+for byte.
 
 It is laid out as a real Haard project and built the way one is: a manifest
 written by hand, `hdc` writing the whole program as one C++ file, and a C++
@@ -46,9 +46,9 @@ dumps points at one function here and its namesake there.
 | `module_finder/module_finder.hd` | `hdc.module_finder.module_finder` | `src/haard/module_finder/` |
 | `manifest/manifest.hd` | `hdc.manifest.manifest` | `src/haard/manifest/manifest.cpp` |
 | `manifest/package_loader.hd` | `hdc.manifest.package_loader` | `src/haard/manifest/package_loader.cpp` |
-| `compilation/compilation.hd` | `hdc.compilation.compilation` | `src/haard/compilation/`, as far as the imports |
+| `compilation/compilation.hd` | `hdc.compilation.compilation` | `src/haard/compilation/`, but for the support package |
 | `sugar/sugar_lowerer.hd` | `hdc.sugar.sugar_lowerer` | `src/haard/sugar/sugar_lowerer.cpp` |
-| `sugar/typed_lowerer.hd` | `hdc.sugar.typed_lowerer` | what the two below have in common; each has its own copy there |
+| `sugar/typed_lowerer.hd` | `hdc.sugar.typed_lowerer` | what the two below and the `StatementChecker` have in common; each has its own copy there |
 | `sugar/for_each_lowerer.hd` | `hdc.sugar.for_each_lowerer` | `src/haard/sugar/for_each_lowerer.cpp` |
 | `sugar/switch_lowerer.hd` | `hdc.sugar.switch_lowerer` | `src/haard/sugar/switch_lowerer.cpp` |
 | `string_table/string_table.hd` | `hdc.string_table.string_table` | `src/haard/string_table/` |
@@ -57,6 +57,9 @@ dumps points at one function here and its namesake there.
 | `symbol_table/implicit_collector.hd` | `hdc.symbol_table.implicit_collector` | `src/haard/symbol_table/implicit_collector.cpp` |
 | `name_resolver/name_resolver.hd` | `hdc.name_resolver.name_resolver` | `src/haard/name_resolver/name_resolver.cpp` |
 | `name_resolver/overload_resolver.hd` | `hdc.name_resolver.overload_resolver` | `src/haard/name_resolver/overload_resolver.cpp` |
+| `name_resolver/use_resolver.hd` | `hdc.name_resolver.use_resolver` | `src/haard/name_resolver/use_resolver.cpp` |
+| `statement_checker/statement_checker.hd` | `hdc.statement_checker.statement_checker` | `src/haard/statement_checker/` |
+| `override_checker/override_checker.hd` | `hdc.override_checker.override_checker` | `src/haard/override_checker/` |
 | `resolution_table/resolution_table.hd` | `hdc.resolution_table.resolution_table` | `src/haard/resolution_table/` |
 | `type_table/type_table.hd` | `hdc.type_table.type_table` | `src/haard/type_table/type_table.cpp` |
 | `type_table/type_builder.hd` | `hdc.type_table.type_builder` | `src/haard/type_table/type_builder.cpp` |
@@ -74,6 +77,7 @@ dumps points at one function here and its namesake there.
 | `tools/collect_symbols.hd` | `hdc.tools.collect_symbols` | `tests/symbol_table/collect.cpp` |
 | `tools/check_strings.hd` | `hdc.tools.check_strings` | `tests/string_table/test_string_table.cpp` |
 
+| `tools/check_program.hd` | `hdc.tools.check_program` | the `check.cpp` of the three suites of the checks |
 | `tools/show_sugar.hd` | `hdc.tools.show_sugar` | `tests/sugar/show.cpp` |
 | `tools/lower_sugar.hd` | `hdc.tools.lower_sugar` | `tests/lower_sugar.cpp`, here |
 | `tools/collect_types.hd` | `hdc.tools.collect_types` | `tests/collect_types.cpp`, here |
@@ -111,15 +115,8 @@ with the goldens that suite already holds:
 | `tests/symbol_table` (14) | `collect_symbols` | the scopes, the names in each, the candidates of each name |
 | `tests/sugar` (20) | `show_sugar` | the entry module written back with its sugar taken apart |
 | `tests/type_table` (70) | `show_types` | the type of every declaration, and what was said |
+| `tests/use_resolver` (11), `tests/statement_checker` (27), `tests/override_checker` (16) | `check_program` | what was said about the program |
 | `tests/string_table` (1) | `check_strings` | no golden: the two programs make the same checks and must print the same |
-
-Three cases of `tests/compilation` end in a diagnostic of a phase that is not
-written here yet. `tests/run.sh` names them, compares them up to the
-diagnostics, and fails the day one is printed, so the list cannot go stale.
-
-Nineteen of `tests/type_table` show what the checks say, or a type or a clone
-only they make. Those have to print nothing their golden does not, and to
-differ from it, so that list cannot go stale either.
 
 Three comparisons have no golden, because no suite shows what they do. Each
 runs a tool here and its C++ twin in `tests/`:
@@ -131,9 +128,9 @@ runs a tool here and its C++ twin in `tests/`:
   the suites and on the bootstrap's own tools: each name with its type and its
   base, the clones, what a few names reach from each scope, and record 0018's
   list between the types of each module.
-- `type_expressions` stops at the end of the type phase, on the same programs:
-  the whole tree with its loops and its switches taken apart, the type of every
-  binding and of every expression that stands in a statement, the declaration
+- `type_expressions` prints what every phase left, on the same programs: the
+  whole tree with what the lowerers and the checks wrote in it, the type of
+  every binding and of every expression, the declaration
   each name and each call means, what is a place and what is held in a
   temporary, and every diagnostic of it.
 
@@ -248,3 +245,10 @@ package (`docs/PENDING.md`, 2.4) enters with the first phase that needs it.
 `tests/scanner/check_invariants.cpp` has no twin yet. It checks properties of
 any input rather than a written answer, and the goldens already cover every
 case it runs on.
+
+The checks found one more:
+
+- **Two classes that derive from each other hung the compiler**, once a return
+  or an argument asked whether one is above the other. Every other walk up the
+  bases stopped at a class it had seen, and two did not. Record 0020, amended;
+  pinned by `tests/override_checker/cases/the_bases_go_round`.
