@@ -104,6 +104,9 @@ The same day the **emitter of C++**, with the support package carried as a modul
 text: every program of the suites and the bootstrap itself come out byte for byte as
 `hdc` writes them. It found two, fixed: a `struct` that holds itself crashed
 `hdc --emit-cpp`, and an enum's tag in hexadecimal was read as 0 (record 0043, amended).
+And the **driver**: `hdc` in Haard compiles itself, and does it too when built natively,
+with no C. It found two more, fixed: `[x]` of a reference held its address on the native
+path (record 0037, amended), and `hdc` exited 0 when its manifest did not open.
 See `bootstrap/README.md`.
 
 **A tuple is a struct the compiler writes**, since 2026-10-07 -- record 0067,

@@ -63,8 +63,9 @@ Record 0084's bootstrap, steps 2 and 3, is built (2026-12-21): `hdc --emit-asm` 
 went past the parser on 2026-12-22: `AstQuery`, the finder, the manifests, the module
 loop, the string table, the symbol table, the sugar, and the whole type phase; and the
 three checks and the emitter of C++ on 2026-12-29: it writes every program of the suites,
-and itself, as `hdc` does, byte for byte. Next there, the driver, and then the IR and the
-native back end. The other choice is a round of the small bugs of section 1.
+and itself, as `hdc` does, byte for byte. And the driver, the same day: `hdc` in Haard
+compiles itself, built by a C++ compiler or natively. Next there, the IR and the native
+back end. The other choice is a round of the small bugs of section 1.
 
 ## 1. Bugs and gaps: the front end and the C++ path
 

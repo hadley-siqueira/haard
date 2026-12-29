@@ -1,0 +1,268 @@
+# hdc.driver.driver -- the command line, and what a compilation is asked for.
+#
+# The twin of src/haard/driver/. It reads the options, finds the manifest,
+# runs the phases and decides where the output goes and what the exit code is:
+# 0 on success, 1 when the program did not compile, 2 when the command line, or
+# a file it names, is wrong.
+#
+# '--emit-ir' and '--emit-asm' are read and refused, since the lowering and the
+# x86-64 writer are not written in Haard yet.
+import std.path
+import hdc.token.token
+import hdc.module.module
+import hdc.compilation.compilation
+import hdc.emitter.emitter
+import hdc.pretty_printer.pretty_printer
+
+class Driver:
+    compilation : Compilation
+    pretty_printer : PrettyPrinter
+    emitter : Emitter
+
+    path : String
+
+    # record 0084: the runtime's directory, compiled with the program
+    runtime : String
+    roots : String
+
+    # the manifest, when the roots came from one instead of a table
+    package : String
+    program : String
+    show_help : bool
+    show_tokens : bool
+    show_pretty_print : bool
+    emit_cpp : bool
+    emit_ir : bool
+    emit_asm : bool
+
+    def init : void
+        program = "hdc"
+        show_help = false
+        show_tokens = false
+        show_pretty_print = false
+        emit_cpp = false
+        emit_ir = false
+        emit_asm = false
+
+    def run : i32
+        @args : String[]&
+
+        if not read_arguments(args):
+            complain(usage())
+            return 2
+
+        if show_help:
+            print(usage())
+            return 0
+
+        # the runtime alone, which its own tests assemble with programs written
+        # by hand
+        if path.is_empty() and not (not runtime.is_empty() and emit_asm):
+            complain("${program}: no input file\n")
+            complain(usage())
+            return 2
+
+        return compile()
+
+    # The nearest 'haard.pkg' at or above this file, and an empty string when
+    # there is none. Upward until the path stops changing, which is the root
+    def manifest_above : String
+        @file : String
+
+        let at = parent(canonical(file))
+
+        while true:
+            let here = join(at, "haard.pkg")
+
+            if exists(here):
+                return here
+
+            let above = parent(at)
+
+            if above == at or above.is_empty():
+                return String()
+
+            at = above
+
+        return String()
+
+    def read_arguments : bool
+        @args : String[]&
+
+        # the name it was called by, without the directory: 'hdc: ...' reads
+        # better in front of every message than the whole path does
+        if args.length() > 0:
+            program = file_name(args[0])
+
+        let i = 1
+
+        while i < args.length():
+            let argument = args[i]
+            let last = i + 1 >= args.length()
+
+            if argument == "-h" or argument == "--help":
+                show_help = true
+            elif argument == "--tokens":
+                show_tokens = true
+            elif argument == "--emit-cpp":
+                emit_cpp = true
+            elif argument == "--emit-ir":
+                emit_ir = true
+            elif argument == "--emit-asm":
+                emit_asm = true
+            elif argument == "--pretty-print":
+                show_pretty_print = true
+            elif argument == "--pkg":
+                if last:
+                    complain("${program}: --pkg needs the manifest's path\n")
+                    return false
+
+                i += 1
+                package = args[i]
+            elif argument == "--roots":
+                if last:
+                    complain("${program}: --roots needs the table's path\n")
+                    return false
+
+                i += 1
+                roots = args[i]
+            elif argument == "--runtime":
+                if last:
+                    complain("${program}: --runtime needs its directory\n")
+                    return false
+
+                i += 1
+                runtime = args[i]
+            elif not argument.is_empty() and argument[0] == '-':
+                complain("${program}: unknown option '${argument}'\n")
+                return false
+            elif not path.is_empty():
+                complain("${program}: more than one input file\n")
+                return false
+            else:
+                path = argument
+
+            i += 1
+
+        return true
+
+    def usage : String
+        let text = "usage: ${program} [options] <file.hd>\n"
+
+        text.append("\n")
+        text.append("options:\n")
+        text.append("  -h, --help          show this message\n")
+        text.append("      --tokens        dump the token stream\n")
+        text.append("      --emit-cpp      write the program as C++, for a C++ compiler\n")
+        text.append("      --emit-ir       write the program's IR, as text to read\n")
+        text.append("      --emit-asm      write the program as x86-64 text, for hasm\n")
+        text.append("      --pretty-print  print the source back from the ast\n")
+        text.append("      --pkg <file>    the manifest ('haard.pkg'), which says what\n")
+        text.append("                      this library is and what it needs. hdc\n")
+        text.append("                      reads it and the manifests it reaches.\n")
+        text.append("                      Without it, the nearest one at or above the\n")
+        text.append("                      input file is used\n")
+        text.append("      --roots <file>  the roots table. Without it the imports of\n")
+        text.append("                      the input file are not followed\n")
+        text.append("      --runtime <dir> the runtime, compiled with the program for\n")
+        text.append("                      --emit-asm; with no input file, it alone\n")
+
+        return text
+
+    # Everything after the command line belongs to the Compilation. What is left
+    # here is where the output goes and what the exit code is
+    def compile : i32
+        # It is the Driver that searches and nothing below it: record 0010's rule
+        # is about imports, and this is one file found once, before any of that
+        if package.is_empty() and roots.is_empty() and not path.is_empty():
+            package = manifest_above(path)
+
+        if not package.is_empty() and not roots.is_empty():
+            complain("${program}: --pkg and --roots say the same thing two ways; write one\n")
+            return 2
+
+        if not package.is_empty() and not compilation.set_package(package):
+            complain("${program}: ${compilation.error}\n")
+            return 2
+
+        if not roots.is_empty() and not compilation.set_roots(roots):
+            complain("${program}: ${compilation.error}\n")
+            return 2
+
+        # the native path's own floor: the C++ path stands on libc, and the
+        # runtime's natives would reach nothing there
+        if not runtime.is_empty() and (emit_cpp or emit_ir or not emit_asm):
+            complain("${program}: --runtime goes with --emit-asm alone\n")
+            return 2
+
+        if not runtime.is_empty():
+            compilation.set_runtime(runtime)
+
+        # the printer's subject is the file the parser read, so nothing after
+        # the parser is asked
+        if show_pretty_print:
+            compilation.stop_after_parsing()
+
+        let ok = compilation.build(path)
+
+        # a debugging aid, wanted most when what came after the scanner failed
+        if show_tokens and compilation.modules.length() > 0:
+            print_tokens(compilation.modules[0])
+
+        complain(compilation.text_of_diagnostics())
+
+        # a failure with no diagnostic behind it is not about the source: a file
+        # that is not there, or an entry under no root block
+        if not compilation.error.is_empty():
+            complain("${program}: ${compilation.error}\n")
+            return 2
+
+        if not ok:
+            return 1
+
+        if emit_cpp:
+            emitter.compilation = &compilation
+
+            if not emitter.emit():
+                complain("${program}: ${emitter.error}\n")
+                return 1
+
+            print(emitter.text)
+
+        if emit_ir or emit_asm:
+            complain("${program}: --emit-ir and --emit-asm are not written in Haard yet\n")
+            return 2
+
+        if show_pretty_print:
+            let source : String
+
+            pretty_printer.set_module(compilation.modules[0])
+
+            if not pretty_printer.print_tree(source):
+                complain("${program}: nothing to print, the ast is empty\n")
+                return 1
+
+            print(source)
+
+        return 0
+
+    # Module::inspect_tokens, there
+    def print_tokens : void
+        @module : Module*
+
+        let i = 0
+
+        while i < module->tokens.length():
+            let token = module->tokens[i]
+
+            print("${token.offset}:${token.length} -> '${module->token_value(i)}' (${name_of(token.kind)}")
+            println(", newline_before=${token.newline_before as i32}, ws=${token.whitespace})")
+            i += 1
+
+    def complain : void
+        @text : String
+
+        let out = errors()
+
+        out->write(text)
+        delete out

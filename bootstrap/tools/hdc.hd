@@ -1,0 +1,9 @@
+# hdc.tools.hdc -- the compiler itself. The twin of src/main.cpp.
+import hdc.driver.driver
+
+def main : i32
+    @args : String[]
+
+    let driver : Driver
+
+    return driver.run(args)

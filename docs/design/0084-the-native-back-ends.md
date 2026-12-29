@@ -422,5 +422,7 @@ Script: `~/.local/share/haard-sabotage/hasm_bootstrap.py`.
 3. **Built** (`__pow` last, 2026-12-18). The back end in `hdc`, running `tests/emitter` natively as a
    third path beside C++ and the IR, which are its oracle.
 4. **Built** (2026-12-21). The bootstrap's steps 2 and 3: `hasm` made by `hasm`.
+   `hdc` in Haard is built the same way since 2026-12-29, and writes itself as C++; it
+   does not write assembly yet.
 5. ARM64, then the processor, through the same tool.
 6. Debug information, then PIE as the default before a public version.

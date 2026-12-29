@@ -1,15 +1,16 @@
 # hdc, in Haard
 
-The Haard compiler written in Haard. **The whole front end, and the emitter of
-C++**: a program is
+The Haard compiler written in Haard. **It compiles itself**, since 2026-12-29: the
+driver, the whole front end and the emitter of C++ are here. A program is
 read from its table or its manifests, every module it reaches is found, scanned,
 parsed, its sugar taken apart and its names collected, and every declaration and
 every expression has its type, and every name the declaration it means, with its
 loops and its switches taken apart, and what is wrong with it is said. Then it is
 written as one C++ file, the same byte for byte as `hdc` writes, this compiler's
 own programs included. It is judged by the C++ compiler's own suites and by the C++
-compiler itself, 673 checks. What it lacks to be `hdc` is the driver, which reads the
-command line.
+compiler itself, 676 checks. Built with no C at all, through `--emit-asm`, `hasm` and the runtime,
+it writes itself too. What it lacks to be all of `hdc` is the IR, its lowering and the
+x86-64 writer: `--emit-ir` and `--emit-asm` are read and refused.
 
 It is laid out as a real Haard project and built the way one is: a manifest
 written by hand, `hdc` writing the whole program as one C++ file, and a C++
@@ -65,6 +66,7 @@ dumps points at one function here and its namesake there.
 | `override_checker/override_checker.hd` | `hdc.override_checker.override_checker` | `src/haard/override_checker/` |
 | `emitter/emitter.hd` | `hdc.emitter.emitter` | `src/haard/emitter/` |
 | `emitter/cpp_text.hd` | `hdc.emitter.cpp_text` | the tables of `src/haard/emitter/emitter.cpp`, and the text of the helpers a program is given |
+| `driver/driver.hd` | `hdc.driver.driver` | `src/haard/driver/`, but for the IR and the native path |
 | `resolution_table/resolution_table.hd` | `hdc.resolution_table.resolution_table` | `src/haard/resolution_table/` |
 | `type_table/type_table.hd` | `hdc.type_table.type_table` | `src/haard/type_table/type_table.cpp` |
 | `type_table/type_builder.hd` | `hdc.type_table.type_builder` | `src/haard/type_table/type_builder.cpp` |
@@ -88,6 +90,7 @@ dumps points at one function here and its namesake there.
 | `tools/collect_types.hd` | `hdc.tools.collect_types` | `tests/collect_types.cpp`, here |
 | `tools/type_expressions.hd` | `hdc.tools.type_expressions` | `tests/type_expressions.cpp`, here |
 | `tools/emit_programs.hd` | `hdc.tools.emit_programs` | `tests/emit_programs.cpp`, here |
+| `tools/hdc.hd` | `hdc.tools.hdc` | `src/main.cpp` |
 | `tools/text.hd` | `hdc.tools.text` | none: what two of the tools share |
 
 A tool is a program of its own: a file in `tools/` with a `main`. The
@@ -147,6 +150,12 @@ Four comparisons have no golden here. Each runs a tool and its C++ twin in
   temporary, and every diagnostic of it.
 - `emit_programs` writes the same programs as C++. What `tests/emitter` builds and
   runs is that text, so the two being the same is all there is to ask.
+
+`hdc` here and `hdc` in C++ are then given the same 35 command lines, and must print
+the same, complain in the same words and exit alike; the status each one has to give is
+written in `run.sh`. Compiling `tools/hdc.hd` is one of them, so the C++ this compiler
+writes for itself is the C++ it was built from. Last, `hdc` and `emit_programs` are built
+**natively** (record 0084), and write the same again.
 
 So the answer to every case was written down before a line of this was, by
 the C++ phase this one has to agree with. The round trip is the parser
@@ -269,10 +278,19 @@ The emitter found two:
   compiler writes the number itself: how wide the tag is, and a tagged union's.
   Record 0043, amended; pinned by `tests/emitter/cases/a_tag_is_written_in_any_base`.
 
+The driver found two:
+
+- **`[x]`, with `x` a reference, held the address on the native path** and not what
+  it names: a wrong number, with nothing said. The native `hdc` stopped at once on it.
+  Record 0037, amended; pinned by `tests/emitter/cases/a_bracket_literal_holds_copies`.
+- **`hdc` exited 0 when the manifest did not open**, and when `--pkg` and `--roots`
+  were both given, so a `Makefile` went on. It exits 2. Pinned by the command lines of
+  `tests/run.sh`.
+
 ## What is next
 
-The driver, `src/haard/driver/`, which makes these modules `hdc`: then it can
-compile itself. After it the IR, its lowering and the x86-64 writer.
+The IR, its lowering and the x86-64 writer, `src/haard/ir/`, `lowering/` and
+`backend/`: then it compiles itself with no C++ compiler and no `hdc` in C++.
 
 `tests/scanner/check_invariants.cpp` has no twin yet. It checks properties of
 any input rather than a written answer, and the goldens already cover every

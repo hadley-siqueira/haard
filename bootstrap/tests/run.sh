@@ -34,6 +34,13 @@
 #   emit_programs.cpp    build/emit_programs       the same programs as C++,
 #                                                  which tests/emitter builds
 #                                                  and runs
+#   ../build/hdc         build/hdc                 the same command lines: what
+#                                                  each prints, what it
+#                                                  complains of and how it exits
+#
+# Last, 'hdc' and 'emit_programs' are built again with no C and no C++ compiler,
+# through '--emit-asm', hasm and the runtime (record 0084): the first has to
+# write itself, and the second every program, as the others did.
 #
 # Each suite runs from its own directory and names a case 'cases/<name>.hd',
 # or 'cases/<name>' where a case is a directory, because that is how its
@@ -318,6 +325,163 @@ echo
 echo "emit_programs, against the C++ emitter on every program of the suites"
 
 programs emit_programs
+
+echo
+echo "the driver, against hdc on the same command lines"
+
+hdc=${HDC:-$oracle/build/hdc}
+at=$build/driver
+driven=0
+undriven=0
+
+rm -rf "$at"
+mkdir -p "$at/alone" "$at/broken" "$at/app/deep/er"
+printf 'def main : i32\n    return 0\n' | tee "$at/alone/good.hd" \
+    "$at/app/deep/er/main.hd" > "$at/broken/main.hd"
+printf 'def main : i32\n    return nothing\n' > "$at/alone/wrong.hd"
+printf 'def main : i32\n    let c = "open\n' > "$at/alone/unscanned.hd"
+printf 'struct S:\n    s : S\n\ndef main : i32\n    let s : S\n\n    return 0\n' \
+    > "$at/alone/endless.hd"
+: > "$at/alone/empty.hd"
+printf '{\n    name: "app",\n    version: "1"\n}\n' > "$at/app/haard.pkg"
+printf '{\n    name: \n' > "$at/broken/haard.pkg"
+printf 'root nowhere\n' > "$at/broken/table.tbl"
+printf 'root elsewhere = app\n' > "$at/alone/other.tbl"
+
+# driver <status> <argument>...: both, from the repository's root, and the
+# status written down here since the C++ driver has no suite of its own
+driver() {
+    local status=$1
+    local want
+    local got
+
+    shift
+
+    (cd "$oracle" && "$hdc" "$@") > "$at/cpp.out" 2> "$at/cpp.err"
+    want=$?
+    (cd "$oracle" && timeout 60 "$bootstrap/build/hdc" "$@") \
+        > "$at/hd.out" 2> "$at/hd.err"
+    got=$?
+
+    if [ $want -eq "$status" ] && [ $got -eq "$status" ] \
+            && cmp -s "$at/cpp.out" "$at/hd.out" \
+            && cmp -s "$at/cpp.err" "$at/hd.err"; then
+        driven=$((driven + 1))
+        return
+    fi
+
+    printf '%sFAIL%s  hdc %s (exits %d and %d, not %d)\n' "$red" "$reset" \
+        "$*" "$want" "$got" "$status"
+    { diff -u "$at/cpp.err" "$at/hd.err"; diff -u "$at/cpp.out" "$at/hd.out"; } \
+        | head -20 | indented
+    undriven=$((undriven + 1))
+}
+
+good=$at/alone/good.hd
+
+driver 0 -h
+driver 0 --help --tokens
+driver 2
+driver 2 --emit-cpp
+driver 2 --runtime toolchain/runtime
+driver 2 --nothing "$good"
+driver 2 "$good" "$good"
+driver 2 --pkg
+driver 2 --roots
+driver 2 --runtime
+driver 0 "$good"
+driver 0 --tokens "$good"
+driver 0 --emit-cpp "$good"
+driver 0 --pretty-print "$good"
+driver 1 --tokens --pretty-print --emit-cpp "$good"
+driver 1 "$at/alone/wrong.hd"
+driver 1 --emit-cpp "$at/alone/wrong.hd"
+driver 0 --pretty-print "$at/alone/wrong.hd"
+driver 1 --tokens "$at/alone/unscanned.hd"
+driver 1 --emit-cpp "$at/alone/endless.hd"
+driver 1 --emit-cpp "$at/alone/empty.hd"
+driver 0 --pretty-print "$at/alone/empty.hd"
+driver 2 "$at/alone/missing.hd"
+driver 2 --pkg a --roots b "$good"
+driver 2 --pkg "$at/missing.pkg" "$good"
+driver 2 --roots "$at/missing.tbl" "$good"
+driver 2 --roots "$at/broken/table.tbl" "$good"
+driver 2 --roots "$at/alone/other.tbl" "$good"
+driver 2 --runtime toolchain/runtime "$good"
+driver 2 --runtime toolchain/runtime --emit-cpp "$good"
+driver 2 --runtime toolchain/runtime --emit-ir --emit-asm "$good"
+driver 0 --emit-cpp "$at/app/deep/er/main.hd"
+driver 2 --emit-cpp "$at/broken/main.hd"
+driver 0 --emit-cpp bootstrap/tools/hdc.hd
+driver 0 --roots bootstrap/roots.tbl --emit-cpp bootstrap/tools/hdc.hd
+
+if [ $undriven -gt 0 ]; then
+    failed=$((failed + 1))
+else
+    printf '[  1/1] %sPASS%s  %d command lines, itself compiled by itself among them\n' \
+        "$green" "$reset" "$driven"
+    passed=$((passed + 1))
+fi
+
+echo
+echo "native, with no C: hdc on itself, and emit_programs on every program"
+
+native=$build/native
+hasm=$oracle/toolchain/hasm
+runtime=$oracle/toolchain/runtime
+
+rm -rf "$native"
+mkdir -p "$native"
+
+# assembled <tool>: tools/<tool>.hd as a static binary in $native
+assembled() {
+    "$hdc" --runtime "$runtime" --pkg haard.pkg --emit-asm "tools/$1.hd" \
+            > "$native/$1.s" \
+        && "$hasm/build/hasm" "$runtime/x86_64_linux.s" "$native/$1.s" \
+            -o "$native/$1" \
+        && chmod +x "$native/$1"
+}
+
+if ! out=$( { make -s -C "$hasm" && assembled hdc && assembled emit_programs; } \
+        2>&1); then
+    printf '%sFAIL%s  they do not build\n' "$red" "$reset"
+    printf '%s\n' "$out" | indented
+    failed=$((failed + 1))
+else
+    # in parts, each a run of the list, so that the parts in order are the whole
+    split -n l/6 "$build/programs" "$native/part."
+
+    for part in "$native"/part.??; do
+        (cd "$oracle" && timeout 120 xargs "$native/emit_programs" < "$part") \
+            > "$part.txt" 2>&1 &
+    done
+
+    timeout 120 "$native/hdc" --emit-cpp tools/hdc.hd > "$native/itself.cpp" \
+        2> "$native/itself.err"
+    wait
+
+    if cmp -s "$native/itself.cpp" build/hdc.cpp; then
+        printf '[  1/2] %sPASS%s  hdc writes itself\n' "$green" "$reset"
+        passed=$((passed + 1))
+    else
+        printf '[  1/2] %sFAIL%s  hdc does not write itself\n' "$red" "$reset"
+        indented < "$native/itself.err"
+        failed=$((failed + 1))
+    fi
+
+    cat "$native"/part.??.txt > "$native/programs.txt"
+
+    if cmp -s "$native/programs.txt" "$build/emit_programs.cpp.txt"; then
+        printf '[  2/2] %sPASS%s  %d programs\n' "$green" "$reset" \
+            "$(wc -l < "$build/programs")"
+        passed=$((passed + 1))
+    else
+        printf '[  2/2] %sFAIL%s  the programs differ\n' "$red" "$reset"
+        diff -u "$build/emit_programs.cpp.txt" "$native/programs.txt" \
+            | head -40 | indented
+        failed=$((failed + 1))
+    fi
+fi
 
 echo
 
