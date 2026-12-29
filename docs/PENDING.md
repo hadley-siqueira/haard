@@ -16,7 +16,9 @@ instruction* (5.1: built, record 0084).
 Taken off on 2026-12-15: *a pointer converted to a whole number is not lowered* (built by
 `87f5057`, case `pointers_and_numbers_either_way`).
 
-Taken off on 2026-12-29: *cases of `tests/compilation` and `tests/type_table` compared in
+Taken off on 2026-12-29: *the support package in the bootstrap* (2.4: a module that is its
+text, written by `bootstrap/support/write_math_text.sh`; record 0084), and
+*cases of `tests/compilation` and `tests/type_table` compared in
 part by the bootstrap* (6.3: the checks are written in Haard, and every case is compared whole).
 
 Taken off on 2026-12-22: *an error in a clone's field is reported twice* (one mistake is
@@ -60,8 +62,9 @@ Record 0084's bootstrap, steps 2 and 3, is built (2026-12-21): `hdc --emit-asm` 
 (`toolchain/hasm/tests/bootstrap.sh`, in `make check`). `bootstrap/` (`hdc` in Haard)
 went past the parser on 2026-12-22: `AstQuery`, the finder, the manifests, the module
 loop, the string table, the symbol table, the sugar, and the whole type phase; and the
-three checks on 2026-12-29, which closes its front end. Next there, a back end and the
-driver. The other choice is a round of the small bugs of section 1.
+three checks and the emitter of C++ on 2026-12-29: it writes every program of the suites,
+and itself, as `hdc` does, byte for byte. Next there, the driver, and then the IR and the
+native back end. The other choice is a round of the small bugs of section 1.
 
 ## 1. Bugs and gaps: the front end and the C++ path
 
@@ -149,7 +152,11 @@ driver. The other choice is a round of the small bugs of section 1.
 
 19. **Two classes that derive from each other are refused by nothing in the front end**:
    every walk up the bases stops (record 0020, amended 2026-12-29), and what comes of it
-   is an error about something else, or the emitter's. Found 2026-12-29.
+   is an error about something else, or the emitter's, as for a `struct` that holds
+   itself. Found 2026-12-29.
+20. **A literal at one end of a range takes no type from the other**: `a..9` with `a` an
+   `i64` is *expected i32, found i64*, where `a + 9` is an `i64`. Writing the `9` in a
+   variable of that type works. Found 2026-12-29.
 
 ## 2. Decided, not built
 
@@ -169,10 +176,7 @@ driver. The other choice is a round of the small bugs of section 1.
    How a label names its root is still to be spelled.
 3. **PIE as the default on Linux, before a public version** (question 77). The first
    version loads at a fixed address, with the code already position independent.
-4. **The support package in the bootstrap** (record 0084): `hdc` carries
-   `src/haard/support/math.hd` by `#embed`, and the `hdc` written in Haard will need a way
-   to carry it too, or to be told where it is.
-5. **`pow`'s worst case** (record 0084, *What `pow` built*): 694 ulp from glibc's at
+4. **`pow`'s worst case** (record 0084, *What `pow` built*): 694 ulp from glibc's at
    `|y| > 2 ** 31` with `x` within `2 ** -20` of one, the branch of fdlibm that takes
    `log2(x)` from a short series. fdlibm's own C gives the same bits there and on 10
    million pairs, so the error is fdlibm's, not the port's. Left: whether to mend the

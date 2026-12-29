@@ -174,7 +174,7 @@ class StatementChecker(TypedLowerer):
 
         let first = query.first_child(body)
 
-        if holds_natives() and query.kind_of(first) == AstNodeKind.Pass and query.sibling_of(first) == 0:
+        if holds_natives(at) and query.kind_of(first) == AstNodeKind.Pass and query.sibling_of(first) == 0:
             return
 
         if terminates(body):
@@ -185,10 +185,14 @@ class StatementChecker(TypedLowerer):
 
         module->report(at, "${what} can reach its end without giving back ${typer.name_of(result)}")
 
-    # 'std.low_io' and 'runtime.native'. The support package's intrinsics join
-    # them once it is carried here too (docs/PENDING.md, 2.4)
+    # 'std.low_io', 'runtime.native' and the support package's intrinsics
     def holds_natives : bool
+        @at : i32
+
         if module->name == "std.low_io":
+            return true
+
+        if query.kind_of(at) == AstNodeKind.Function and compilation->is_intrinsic(index, query.get_declaration_name(at)):
             return true
 
         return module->name == "runtime.native" and module->root == compilation->runtime_root

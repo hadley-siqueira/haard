@@ -41,7 +41,21 @@ class SourceFile:
 
         file->close()
         delete file
+        map_lines()
 
+        return true
+
+    # a text that is in no file, under the name a diagnostic gives it: what hdc
+    # carries inside itself (record 0084)
+    def open_text : void
+        @name : String
+        @text : String
+
+        path = name
+        content = text
+        map_lines()
+
+    def map_lines : void
         line_starts.add(0)
 
         let i = 0
@@ -51,8 +65,6 @@ class SourceFile:
                 line_starts.add(i + 1)
 
             i += 1
-
-        return true
 
     def size : i32
         return content.length()

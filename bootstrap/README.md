@@ -1,13 +1,15 @@
 # hdc, in Haard
 
-The Haard compiler written in Haard. **The scanner, the parser, the module
-loop, the sugar, the symbol table, the types and the checks**: a program is
+The Haard compiler written in Haard. **The whole front end, and the emitter of
+C++**: a program is
 read from its table or its manifests, every module it reaches is found, scanned,
 parsed, its sugar taken apart and its names collected, and every declaration and
 every expression has its type, and every name the declaration it means, with its
-loops and its switches taken apart, and what is wrong with it is said. That is the
-whole front end. It is judged by the C++ compiler's own suites, 672 cases, byte
-for byte.
+loops and its switches taken apart, and what is wrong with it is said. Then it is
+written as one C++ file, the same byte for byte as `hdc` writes, this compiler's
+own programs included. It is judged by the C++ compiler's own suites and by the C++
+compiler itself, 673 checks. What it lacks to be `hdc` is the driver, which reads the
+command line.
 
 It is laid out as a real Haard project and built the way one is: a manifest
 written by hand, `hdc` writing the whole program as one C++ file, and a C++
@@ -46,7 +48,8 @@ dumps points at one function here and its namesake there.
 | `module_finder/module_finder.hd` | `hdc.module_finder.module_finder` | `src/haard/module_finder/` |
 | `manifest/manifest.hd` | `hdc.manifest.manifest` | `src/haard/manifest/manifest.cpp` |
 | `manifest/package_loader.hd` | `hdc.manifest.package_loader` | `src/haard/manifest/package_loader.cpp` |
-| `compilation/compilation.hd` | `hdc.compilation.compilation` | `src/haard/compilation/`, but for the support package |
+| `compilation/compilation.hd` | `hdc.compilation.compilation` | `src/haard/compilation/` |
+| `support/math_text.hd` | `hdc.support.math_text` | the `#embed` of `src/haard/support/math.hd`; written by `support/write_math_text.sh` |
 | `sugar/sugar_lowerer.hd` | `hdc.sugar.sugar_lowerer` | `src/haard/sugar/sugar_lowerer.cpp` |
 | `sugar/typed_lowerer.hd` | `hdc.sugar.typed_lowerer` | what the two below and the `StatementChecker` have in common; each has its own copy there |
 | `sugar/for_each_lowerer.hd` | `hdc.sugar.for_each_lowerer` | `src/haard/sugar/for_each_lowerer.cpp` |
@@ -60,6 +63,8 @@ dumps points at one function here and its namesake there.
 | `name_resolver/use_resolver.hd` | `hdc.name_resolver.use_resolver` | `src/haard/name_resolver/use_resolver.cpp` |
 | `statement_checker/statement_checker.hd` | `hdc.statement_checker.statement_checker` | `src/haard/statement_checker/` |
 | `override_checker/override_checker.hd` | `hdc.override_checker.override_checker` | `src/haard/override_checker/` |
+| `emitter/emitter.hd` | `hdc.emitter.emitter` | `src/haard/emitter/` |
+| `emitter/cpp_text.hd` | `hdc.emitter.cpp_text` | the tables of `src/haard/emitter/emitter.cpp`, and the text of the helpers a program is given |
 | `resolution_table/resolution_table.hd` | `hdc.resolution_table.resolution_table` | `src/haard/resolution_table/` |
 | `type_table/type_table.hd` | `hdc.type_table.type_table` | `src/haard/type_table/type_table.cpp` |
 | `type_table/type_builder.hd` | `hdc.type_table.type_builder` | `src/haard/type_table/type_builder.cpp` |
@@ -82,6 +87,7 @@ dumps points at one function here and its namesake there.
 | `tools/lower_sugar.hd` | `hdc.tools.lower_sugar` | `tests/lower_sugar.cpp`, here |
 | `tools/collect_types.hd` | `hdc.tools.collect_types` | `tests/collect_types.cpp`, here |
 | `tools/type_expressions.hd` | `hdc.tools.type_expressions` | `tests/type_expressions.cpp`, here |
+| `tools/emit_programs.hd` | `hdc.tools.emit_programs` | `tests/emit_programs.cpp`, here |
 | `tools/text.hd` | `hdc.tools.text` | none: what two of the tools share |
 
 A tool is a program of its own: a file in `tools/` with a `main`. The
@@ -92,6 +98,12 @@ the one it reaches in `../std`, and builds the roots table itself (record
 0044). `roots.tbl` is that same table written out, for a build that passes
 `--roots`. `make table` writes the program both ways and fails if they differ,
 and `make test` runs it first, so the table cannot go stale in silence.
+
+The **support package** (record 0084) is inside `hdc`: the C++ one carries its
+source by `#embed`, and this one as the text of a module, a literal per line.
+`support/write_math_text.sh` writes that module from `src/haard/support/math.hd`,
+`make` runs it when the package is newer, and `make test` fails if the one in the
+repository is not what it writes.
 
 Some files were **generated once** from their C++ twin and are edited by
 hand since: the two enums (`TokenKind` from `token.h`, `AstNodeKind` from
@@ -118,8 +130,8 @@ with the goldens that suite already holds:
 | `tests/use_resolver` (11), `tests/statement_checker` (27), `tests/override_checker` (16) | `check_program` | what was said about the program |
 | `tests/string_table` (1) | `check_strings` | no golden: the two programs make the same checks and must print the same |
 
-Three comparisons have no golden, because no suite shows what they do. Each
-runs a tool here and its C++ twin in `tests/`:
+Four comparisons have no golden here. Each runs a tool and its C++ twin in
+`tests/`:
 
 - `lower_sugar` stops at the end of the sugar, on every `.hd` of the
   repository: the tree written back, each node with where its token points, and
@@ -133,6 +145,8 @@ runs a tool here and its C++ twin in `tests/`:
   every binding and of every expression, the declaration
   each name and each call means, what is a place and what is held in a
   temporary, and every diagnostic of it.
+- `emit_programs` writes the same programs as C++. What `tests/emitter` builds and
+  runs is that text, so the two being the same is all there is to ask.
 
 So the answer to every case was written down before a line of this was, by
 the C++ phase this one has to agree with. The round trip is the parser
@@ -236,19 +250,30 @@ reading them before writing them again. All fixed:
 - **One mistake in what a `switch` walks was said up to four times.** Record
   0003, amended.
 
-## What is next
-
-The checks: `UseResolver`, `StatementChecker` and `OverrideChecker`.
-Each is judged by its own suite's goldens, the way these are. The support
-package (`docs/PENDING.md`, 2.4) enters with the first phase that needs it.
-
-`tests/scanner/check_invariants.cpp` has no twin yet. It checks properties of
-any input rather than a written answer, and the goldens already cover every
-case it runs on.
-
 The checks found one more:
 
 - **Two classes that derive from each other hung the compiler**, once a return
   or an argument asked whether one is above the other. Every other walk up the
   bases stopped at a class it had seen, and two did not. Record 0020, amended;
   pinned by `tests/override_checker/cases/the_bases_go_round`.
+
+The emitter found two:
+
+- **A `struct` that holds itself crashed `hdc --emit-cpp`**, after saying so: the
+  walks over what a type is made of went round for ever. Two classes that derive
+  from each other did the same. It stops at the refusal now, which names the type
+  and not the word `struct`. Pinned by `a_struct_that_holds_itself`,
+  `what_holds_itself_has_no_size` and `classes_that_derive_from_each_other` of
+  `tests/emitter`.
+- **An enum's tag written as `0x20` or `1_0` was read as 0 or 1** where the
+  compiler writes the number itself: how wide the tag is, and a tagged union's.
+  Record 0043, amended; pinned by `tests/emitter/cases/a_tag_is_written_in_any_base`.
+
+## What is next
+
+The driver, `src/haard/driver/`, which makes these modules `hdc`: then it can
+compile itself. After it the IR, its lowering and the x86-64 writer.
+
+`tests/scanner/check_invariants.cpp` has no twin yet. It checks properties of
+any input rather than a written answer, and the goldens already cover every
+case it runs on.

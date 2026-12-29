@@ -31,6 +31,9 @@
 #                                                  every phase: the tree, each
 #                                                  expression's type and what
 #                                                  each name in it means
+#   emit_programs.cpp    build/emit_programs       the same programs as C++,
+#                                                  which tests/emitter builds
+#                                                  and runs
 #
 # Each suite runs from its own directory and names a case 'cases/<name>.hd',
 # or 'cases/<name>' where a case is a directory, because that is how its
@@ -66,6 +69,16 @@ if ! out=$(make -s table 2>&1); then
     printf '%sFAIL%s  haard.pkg and roots.tbl build different programs\n' \
         "$red" "$reset"
     printf '%s\n' "$out" | indented
+    exit 1
+fi
+
+# the support package is carried as the text of a module, which is written by
+# a script and kept in the repository
+if ! difference=$(diff -u support/math_text.hd \
+        <(support/write_math_text.sh)); then
+    printf '%sFAIL%s  support/math_text.hd is not what write_math_text.sh writes\n' \
+        "$red" "$reset"
+    printf '%s\n' "$difference" | indented
     exit 1
 fi
 
@@ -300,6 +313,11 @@ echo
 echo "type_expressions, against the C++ phase on every program of the suites"
 
 programs type_expressions
+
+echo
+echo "emit_programs, against the C++ emitter on every program of the suites"
+
+programs emit_programs
 
 echo
 

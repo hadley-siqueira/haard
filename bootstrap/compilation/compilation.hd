@@ -4,8 +4,7 @@
 # The twin of src/haard/compilation/, as far as the phases written in Haard
 # go: scan, parse, follow the imports, take the sugar apart, collect the
 # symbols, give every declaration its type, with the loops and the switches
-# taken apart, and check it all. The support package takes its place in 'build'
-# once it can be carried (docs/PENDING.md, 2.4).
+# taken apart, and check it all.
 import hdc.module.module
 import hdc.scanner.scanner
 import hdc.parser.parser
@@ -18,8 +17,12 @@ import hdc.statement_checker.statement_checker
 import hdc.string_table.string_table
 import hdc.sugar.sugar_lowerer
 import hdc.sugar.switch_lowerer
+import hdc.support.math_text
 import hdc.symbol_table.symbol_collector
 import hdc.type_table.type_collector
+
+# no module: the support package of a compilation that only parsed
+const INVALID_MODULE : i32 = -1
 
 class Compilation:
     finder : ModuleFinder
@@ -38,6 +41,10 @@ class Compilation:
 
     runtime_root : i32
     runtime_directory : String
+
+    # the module of the support package (record 0084)
+    support_module : i32
+
     parsing_only : bool
     written_only : bool
 
@@ -49,6 +56,7 @@ class Compilation:
     def init : void
         has_table = false
         runtime_root = INVALID_ROOT
+        support_module = INVALID_MODULE
         parsing_only = false
         written_only = false
 
@@ -140,6 +148,11 @@ class Compilation:
 
             i += 1
 
+            # after everything the program reached, so that no module's index
+            # moves for it
+            if not parsing_only and i == modules.length() and support_module == INVALID_MODULE:
+                add_support()
+
         if not parsing_only:
             collect_types()
 
@@ -149,6 +162,23 @@ class Compilation:
                 check_overrides()
 
         return not has_errors()
+
+    # A root with no directory, which claims no file and sees itself alone
+    def add_support : void
+        let module = new Module()
+
+        module->root = finder.open_root("support", "")
+        module->name = "support.math"
+        support_module = modules.length()
+        modules.add(module)
+        paths.add("<hdc>/support/math.hd")
+
+    # whether a function of this module is one whose body the compiler writes
+    def is_intrinsic : bool
+        @where : i32
+        @name : String
+
+        return support_module != INVALID_MODULE and where == support_module and (name == "bits_of" or name == "f64_of_bits")
 
     def has_errors : bool
         if not error.is_empty():
@@ -206,9 +236,11 @@ class Compilation:
 
         scanner.set_module(module)
 
+        if index == support_module:
+            scanner.get_tokens_of(paths[index], math_text())
         # the finder saw every imported file, so this is the entry file or one
         # that went away since, and neither has an offset to point at
-        if not scanner.get_tokens(paths[index].text()):
+        elif not scanner.get_tokens(paths[index].text()):
             error = "Failed to open file: ${paths[index]}"
             return
 
@@ -283,11 +315,12 @@ class Compilation:
             module->add_dependency(intern(result.files[i], result.root), alias)
             i += 1
 
-    # what the table gives every module, the runtime's own apart (record 0033)
+    # What the table gives every module, the runtime's own apart and the
+    # support package (record 0033)
     def add_prelude : void
         @index : i32
 
-        if runtime_root != INVALID_ROOT and modules[index]->root == runtime_root:
+        if runtime_root != INVALID_ROOT and modules[index]->root == runtime_root or index == support_module:
             return
 
         let i = 0

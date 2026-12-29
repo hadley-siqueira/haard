@@ -1,6 +1,5 @@
-// Programs after every phase, the support package's apart: each expression with
-// its type, each name in it with its declaration, and what the lowerers and the
-// checks wrote. No suite shows that node by node. The twin is
+// Programs after every phase: each expression with its type, each name in it
+// with its declaration, and what the lowerers and the checks wrote. No suite shows that node by node. The twin is
 // ../tools/type_expressions.hd, and run.sh compares the two on every program of
 // the repository's suites.
 //
@@ -123,23 +122,7 @@ static void show(const std::string& table, const std::string& entry) {
         return;
     }
 
-    program.intern(entry, table == "-" ? INVALID_ROOT
-                                       : program.finder.root_of_file(entry));
-
-    for (u32 i = 0; i < program.modules.size(); i++) {
-        program.load(i);
-
-        if (program.modules[i]->is_parsed()) {
-            program.resolve_imports(i);
-            program.lower_sugar(i);
-            program.collect_symbols(i);
-        }
-    }
-
-    program.collect_types();
-    program.resolve_uses();
-    program.check_statements();
-    program.check_overrides();
+    program.build(entry);
 
     TypeCollector& types = *program.collector;
 

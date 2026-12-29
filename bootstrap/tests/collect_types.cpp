@@ -167,6 +167,12 @@ static void show(const std::string& table, const std::string& entry) {
             program.lower_sugar(i);
             program.collect_symbols(i);
         }
+
+        // as Compilation::build does, after everything the program reached
+        if (i + 1 == program.modules.size()
+            && program.support_module == INVALID_MODULE) {
+            program.add_support();
+        }
     }
 
     types.set_compilation(&program);

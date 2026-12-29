@@ -267,6 +267,10 @@ package only when a float's `**` was written, its prototypes above the helpers a
 bodies below them, so no golden of `tests/emitter` changed. Its `__` names keep their bare
 form, as the runtime's do.
 
+The `hdc` of the bootstrap carries it too (2026-12-29), as a module that is its text, a
+literal per line, written by a script from the same file and checked against it by the
+suite: Haard has no `#embed`, and nothing is searched there either.
+
 `__pow`, `sqrt` and `scalbn` are fdlibm's (`e_pow.c` 1.5, `e_sqrt.c` 1.3, `s_scalbn.c` 1.3,
 from netlib), line by line, Sun's notices kept, with FreeBSD's and musl's two changes for
 C99: `1 ** y` is 1 for a NaN `y`, and `(-1) ** +-inf` is 1. That is what the C++ path gave

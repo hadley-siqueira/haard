@@ -100,6 +100,10 @@ in one was refused. On 2026-12-29 the **checks** (`UseResolver`,
 `StatementChecker`, `OverrideChecker`), which close the front end: every case is
 compared whole, and the tree is compared after every phase. They found one more,
 fixed: two classes that derive from each other hung `hdc` (record 0020, amended).
+The same day the **emitter of C++**, with the support package carried as a module's
+text: every program of the suites and the bootstrap itself come out byte for byte as
+`hdc` writes them. It found two, fixed: a `struct` that holds itself crashed
+`hdc --emit-cpp`, and an enum's tag in hexadecimal was read as 0 (record 0043, amended).
 See `bootstrap/README.md`.
 
 **A tuple is a struct the compiler writes**, since 2026-10-07 -- record 0067,

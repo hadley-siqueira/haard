@@ -1,0 +1,332 @@
+# hdc.emitter.cpp_text -- the C++ the emitter writes and does not work out: how
+# a builtin is spelled, and the helpers a program is given when it reaches one.
+#
+# The twin of the tables and of the two functions of helpers of
+# src/haard/emitter/emitter.cpp, and the reasons are written there.
+import hdc.type_table.type_table
+
+# as wide as the language says, 'char' being its own type (record 0081) and a
+# symbol a pointer into a table the emitter builds (record 0041)
+def cpp_builtin : char*
+    @which : i32
+
+    let names : char*[16] = {"uint8_t", "uint16_t", "uint32_t", "uint64_t", "int8_t", "int16_t", "int32_t", "int64_t", "intptr_t", "uintptr_t", "float", "double", "bool", "void", "char", "const char*"}
+
+    return names[which]
+
+# the unsigned builtin of the same width, which record 0057's '>>>' shifts
+# through. Empty for one that is not signed
+def unsigned_twin : char*
+    @which : i32
+
+    if not is_signed(which):
+        return ""
+
+    if which == BUILTIN_ISIZE:
+        return "uintptr_t"
+
+    return cpp_builtin(which - BUILTIN_I8)
+
+# Record 0083: what 'a + b' is computed in so that it wraps. Empty for the
+# three already computed in a type that does, and for what is no number
+def wrapping_type : char*
+    @which : i32
+
+    if which == BUILTIN_CHAR or is_a_whole_number(which) and bits_of(which) < 32:
+        return "uint32_t"
+
+    return unsigned_twin(which)
+
+# the three whose own storage has to be written as unsigned
+def is_written_through_its_twin : bool
+    @which : i32
+
+    return which == BUILTIN_I32 or which == BUILTIN_I64 or which == BUILTIN_ISIZE
+
+def is_an_unsigned_whole_number : bool
+    @which : i32
+
+    return is_a_whole_number(which) and not is_signed(which)
+
+# 2 ** bits, written as a double. The 64th is past every whole number
+def power_of_two : String
+    @bits : i32
+
+    if bits == 64:
+        return String("18446744073709551616.0")
+
+    let one : u64 = 1
+
+    return "${one << (bits as u64)}.0"
+
+# What is between the quotes of a literal, as C++ reads it: '\xHH' in octal,
+# since C++'s own takes every digit after it, and '\$' without its bar
+def cpp_escapes : String
+    @body : String
+    @quote : char
+
+    let digits = "01234567"
+    let made : String
+    let i = 0
+
+    while i < body.length():
+        if body[i] == '\\' and i + 1 < body.length():
+            if body[i + 1] == 'x' and i + 3 < body.length():
+                let byte = value_of_digit(body[i + 2]) * 16 + value_of_digit(body[i + 3])
+
+                made.append('\\')
+                made.append(digits[byte / 64])
+                made.append(digits[byte / 8 % 8])
+                made.append(digits[byte % 8])
+                i += 4
+                continue
+
+            if body[i + 1] != '$':
+                made.append('\\')
+
+            made.append(body[i + 1])
+            i += 2
+            continue
+
+        if body[i] == quote:
+            made.append('\\')
+
+        made.append(body[i])
+        i += 1
+
+    return made
+
+def value_of_digit : i32
+    @c : char
+
+    if c >= '0' and c <= '9':
+        return (c - '0') as i32
+
+    if c >= 'a':
+        return ((c - 'a') as i32) + 10
+
+    return ((c - 'A') as i32) + 10
+
+def either : char*
+    @which : bool
+    @yes : char*
+    @no : char*
+
+    if which:
+        return yes
+
+    return no
+
+# each on a line of its own
+def lines_of : String
+    @lines : Array<char*>
+
+    let text : String
+
+    for one in lines:
+        text.append(one)
+        text.append('\n')
+
+    return text
+
+# ---- the helpers
+
+def power_signed : String
+    return lines_of([
+        "// record 0057: 'a ** b' over a signed whole number. C++ has no operator",
+        "// for it. A negative exponent is 1/(a ** -b) truncated toward zero, which",
+        "// is 0 for every base but 1 and -1",
+        "static int64_t __power_i(int64_t base, int64_t exponent) {",
+        "    if (exponent < 0) {",
+        "        if (base == 1) {",
+        "            return 1;",
+        "        }",
+        "",
+        "        if (base == -1) {",
+        "            return exponent % 2 == 0 ? 1 : -1;",
+        "        }",
+        "",
+        "        return 0;",
+        "    }",
+        "",
+        "    int64_t answer = 1;",
+        "",
+        "    for (int64_t i = 0; i < exponent; i++) {",
+        "        answer = (int64_t) ((uint64_t) answer * (uint64_t) base);",
+        "    }",
+        "",
+        "    return answer;",
+        "}",
+        ""
+    ])
+
+def power_unsigned : String
+    return lines_of([
+        "// the same, where neither side can be negative",
+        "static uint64_t __power_u(uint64_t base, uint64_t exponent) {",
+        "    uint64_t answer = 1;",
+        "",
+        "    for (uint64_t i = 0; i < exponent; i++) {",
+        "        answer *= base;",
+        "    }",
+        "",
+        "    return answer;",
+        "}",
+        ""
+    ])
+
+# over a float it is the support package's (record 0084)
+def power_floating : String
+    @pow : String
+
+    return "// and over a float, where the exponent need not be whole\nstatic double __power_f(double base, double exponent) {\n    return ${pow}(base, exponent);\n}\n\n"
+
+def floor_division_floating : String
+    return lines_of([
+        "// the same over a float, which is the floor of the quotient",
+        "static double __floor_div_f(double a, double b) {",
+        "    return std::floor(a / b);",
+        "}",
+        ""
+    ])
+
+def abort_with : String
+    return lines_of([
+        "[[noreturn]] static void __abort_with(const char* message) {",
+        "    fflush(stdout);",
+        "    fprintf(stderr, \"%s\\n\", message);",
+        "    fflush(stderr);",
+        "    abort();",
+        "}",
+        ""
+    ])
+
+def checked_index : String
+    return lines_of([
+        "// answer 9: every index of a fixed array, and what a container's own",
+        "// operator[] asks. A negative one is a very large one",
+        "static int64_t __index(int64_t index, int64_t length) {",
+        "    if ((uint64_t) index >= (uint64_t) length) {",
+        "        char message[80];",
+        "",
+        "        snprintf(message, sizeof message, \"index %lld out of range for length %lld\",",
+        "                 (long long) index, (long long) length);",
+        "        __abort_with(message);",
+        "    }",
+        "",
+        "    return index;",
+        "}",
+        ""
+    ])
+
+def float_fits : String
+    return lines_of([
+        "// Hadley 2026-10-20: a float fits when its whole part does, and a NaN does not",
+        "static double __float_fits(double real, double low, double high) {",
+        "    if (!(real > low - 1.0 && real < high)) {",
+        "        __abort_with(\"a float that does not fit in the whole number\");",
+        "    }",
+        "",
+        "    return real;",
+        "}",
+        ""
+    ])
+
+def divide_signed : String
+    return lines_of([
+        "// answer 3: a zero divisor stops the program, and MIN / -1 is MIN",
+        "static int64_t __div_i(int64_t a, int64_t b) {",
+        "    if (b == 0) {",
+        "        __abort_with(\"division by zero\");",
+        "    }",
+        "",
+        "    return b == -1 ? (int64_t) (0 - (uint64_t) a) : a / b;",
+        "}",
+        ""
+    ])
+
+def remainder_signed : String
+    return lines_of([
+        "static int64_t __rem_i(int64_t a, int64_t b) {",
+        "    if (b == 0) {",
+        "        __abort_with(\"division by zero\");",
+        "    }",
+        "",
+        "    return b == -1 ? 0 : a % b;",
+        "}",
+        ""
+    ])
+
+def divide_unsigned : String
+    return lines_of([
+        "static uint64_t __div_u(uint64_t a, uint64_t b) {",
+        "    if (b == 0) {",
+        "        __abort_with(\"division by zero\");",
+        "    }",
+        "",
+        "    return a / b;",
+        "}",
+        ""
+    ])
+
+def remainder_unsigned : String
+    return lines_of([
+        "static uint64_t __rem_u(uint64_t a, uint64_t b) {",
+        "    if (b == 0) {",
+        "        __abort_with(\"division by zero\");",
+        "    }",
+        "",
+        "    return a % b;",
+        "}",
+        ""
+    ])
+
+def floor_division : String
+    return lines_of([
+        "// record 0057: 'a // b' FLOORS, where C++'s '/' truncates toward zero.",
+        "// The two differ exactly when the signs differ and the division is not exact",
+        "static int64_t __floor_div_i(int64_t a, int64_t b) {",
+        "    if (b == 0) {",
+        "        __abort_with(\"division by zero\");",
+        "    }",
+        "",
+        "    if (b == -1) {",
+        "        return (int64_t) (0 - (uint64_t) a);",
+        "    }",
+        "",
+        "    int64_t answer = a / b;",
+        "",
+        "    if (a % b != 0 && ((a < 0) != (b < 0))) {",
+        "        answer--;",
+        "    }",
+        "",
+        "    return answer;",
+        "}",
+        ""
+    ])
+
+def shift_left : String
+    return lines_of([
+        "// answer 2: a count at or past the width gives the arithmetic result, and a",
+        "// negative one counts as too large. Casting back cuts what passed the width",
+        "static uint64_t __shl(uint64_t value, int64_t count) {",
+        "    return count < 0 || count >= 64 ? 0 : value << count;",
+        "}",
+        ""
+    ])
+
+def shift_right_signed : String
+    return lines_of([
+        "static int64_t __shr_i(int64_t value, int64_t count) {",
+        "    return value >> (count < 0 || count >= 64 ? 63 : count);",
+        "}",
+        ""
+    ])
+
+def shift_right_unsigned : String
+    return lines_of([
+        "static uint64_t __shr_u(uint64_t value, int64_t count) {",
+        "    return count < 0 || count >= 64 ? 0 : value >> count;",
+        "}",
+        ""
+    ])

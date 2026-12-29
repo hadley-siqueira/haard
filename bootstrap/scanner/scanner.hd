@@ -75,12 +75,24 @@ class Scanner:
         if not module->source_file.open(path):
             return false
 
+        scan()
+
+        return true
+
+    # the same of a text that is in no file
+    def get_tokens_of : void
+        @name : String
+        @text : String
+
+        reset()
+        module->source_file.open_text(name, text)
+        scan()
+
+    def scan : void
         while has_next():
             get_token()
 
         create_eof_token()
-
-        return true
 
     def get_token : void
         if is_newline():

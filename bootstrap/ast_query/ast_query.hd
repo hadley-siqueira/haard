@@ -5,6 +5,7 @@
 # that ask them. Every answer assumes the tree parsed clean.
 import hdc.ast.ast_node
 import hdc.module.module
+import hdc.token.token
 import hdc.type_table.type_table
 
 class AstQuery:
@@ -153,6 +154,30 @@ class AstQuery:
                 variants.add(one)
 
         return variants
+
+    # the tag a variant has: the one it is given, or one more than the last.
+    # This is the largest any of them has, which says how wide a tag is
+    def get_largest_tag : u64
+        @declaration : i32
+
+        let tag : u64 = 0
+        let largest : u64 = 0
+
+        for member in get_variants(declaration):
+            let value = get_binding_expression(member)
+
+            if kind_of(member) != AstNodeKind.Field:
+                continue
+
+            if kind_of(value) == AstNodeKind.IntegerLiteral and get_written_type(member) == 0:
+                integer_value(text_of(value), tag)
+
+            if tag > largest:
+                largest = tag
+
+            tag += 1
+
+        return largest
 
     # an import is not one: what it brings in is not a declaration of this file
     def get_declarations : Array<i32>

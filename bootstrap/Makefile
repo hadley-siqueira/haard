@@ -29,11 +29,15 @@ CXXFLAGS ?= -std=c++17 -funsigned-char -ffp-contract=off -ftrivial-auto-var-init
 # any of them rebuilds -- and hdc itself, since a new compiler is a new program
 SOURCES := $(wildcard */*.hd) $(wildcard ../std/*.hd) haard.pkg
 
-TOOLS := dump_tokens parse_and_print query_declarations find_modules build_modules check_strings collect_symbols show_sugar lower_sugar show_types check_program collect_types type_expressions
+TOOLS := dump_tokens parse_and_print query_declarations find_modules build_modules check_strings collect_symbols show_sugar lower_sugar show_types check_program collect_types type_expressions emit_programs
 
 .PHONY: all test cpp table clean
 
 all: $(addprefix build/,$(TOOLS))
+
+# the support package, as a module that carries its text (record 0084)
+support/math_text.hd: ../src/haard/support/math.hd support/write_math_text.sh
+	support/write_math_text.sh $< > $@
 
 # step 1: the whole program as one C++ file. The manifest is found by hdc on
 # its own, beside the entry file or above it; it is named here to be read

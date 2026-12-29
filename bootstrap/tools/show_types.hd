@@ -36,7 +36,8 @@ def main : i32
     let i = 0
 
     while i < compilation.modules.length():
-        if compilation.modules[i]->parsed:
+        # the support package is the compiler's, not the program's
+        if i != compilation.support_module and compilation.modules[i]->parsed:
             print_module(&compilation, i)
 
         i += 1

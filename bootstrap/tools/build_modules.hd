@@ -61,10 +61,25 @@ def main : i32
 
     println("modules:")
 
+    # the support package is the compiler's and not the program's (record
+    # 0084), so what is asked of it is said only when it fails
+    let support = compilation.support_module
+
+    if support != INVALID_MODULE:
+        let module = compilation.modules[support]
+
+        if support + 1 != compilation.modules.length():
+            println("--- the support package is not the last module")
+
+        if not module->parsed or module->logger.has_errors():
+            println("--- the support package does not build")
+
     let i = 0
 
     while i < compilation.modules.length():
-        print_module(&compilation, i, base)
+        if i != support:
+            print_module(&compilation, i, base)
+
         i += 1
 
     if not compilation.error.is_empty():
@@ -76,7 +91,7 @@ def main : i32
     while i < compilation.modules.length():
         let module = compilation.modules[i]
 
-        if module->parsed and not parsed_the_same_alone(module):
+        if i != support and module->parsed and not parsed_the_same_alone(module):
             println("--- parsed alone: ${module->name} differs from the tree the loop built")
 
         i += 1

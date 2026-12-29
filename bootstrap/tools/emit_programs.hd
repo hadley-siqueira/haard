@@ -1,0 +1,48 @@
+# hdc.tools.emit_programs -- each program given, as the C++ the emitter writes
+# for it, or what stopped it.
+#
+#   emit_programs [<table.tbl, haard.pkg or -> <entry>]...
+#
+# The twin is ../tests/emit_programs.cpp.
+import std.path
+import hdc.compilation.compilation
+import hdc.emitter.emitter
+
+def main : i32
+    @args : String[]
+
+    let i = 1
+
+    while i + 1 < args.length():
+        show(args[i], args[i + 1])
+        i += 2
+
+    return 0
+
+def show : void
+    @table : String
+    @entry : String
+
+    let program : Compilation
+    let emitter : Emitter
+    let found = true
+
+    println("=== ${entry}")
+
+    if extension(table) == String(".pkg"):
+        found = program.set_package(table)
+    elif table != String("-"):
+        found = program.set_roots(table)
+
+    # what did not check has no types for the emitter to read
+    if not found or not program.build(entry):
+        print(program.text_of_diagnostics())
+        println("did not check")
+        return
+
+    emitter.compilation = &program
+
+    if emitter.emit():
+        print(emitter.text)
+    else:
+        println("cannot emit: ${emitter.error}")
