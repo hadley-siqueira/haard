@@ -47,6 +47,8 @@ the grammar grows:
   `cannot find 'absent' in 'p1'` and `cannot find 'known' in 'nope'`, while
   `p1::known` and `::here` resolve — the second one from inside a class that
   has a field named `here`, which is what `::` is for.
+  `a_type_is_named_through_a_module` asks the same of both forms written where
+  a type is: reaching a variable is *not a type*.
 
 `a_use_may_come_before_its_declaration` pins that the module scope has no
 ordering rule: a function may call one written below it.

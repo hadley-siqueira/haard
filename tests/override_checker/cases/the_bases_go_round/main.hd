@@ -1,0 +1,20 @@
+# nothing refuses it yet, and every walk up the bases ends
+class First(Second):
+    def one : First*
+        return this
+
+    def two : Other*
+        return null
+
+class Second(First):
+    def one : Second*
+        return this
+
+    def two : First*
+        return null
+
+class Other:
+    x : i32
+
+def main : i32
+    return 0

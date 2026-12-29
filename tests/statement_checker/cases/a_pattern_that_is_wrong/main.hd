@@ -1,0 +1,52 @@
+# What a case may name, take apart and share
+enum Shape:
+    Empty
+    Circle : f64
+    Square : f64
+
+def main : i32
+    let shape = Shape.Circle(1.0)
+    let n = 3
+
+    # neither names a variant, and that is all there is to say of them
+    switch shape:
+        case 3:
+            n = 1
+
+        case Triangle:
+            n = 2
+
+        case Hexagon:
+            n = 3
+
+        default:
+            n = 4
+
+    # it carries one thing
+    switch shape:
+        case Circle(x, y):
+            n = 1
+
+        default:
+            n = 2
+
+    # the block would read a name one of them never bound
+    switch shape:
+        case Circle(x):
+        case Square(y):
+            n = 1
+
+        default:
+            n = 2
+
+    switch n:
+        default:
+            n = 1
+
+        case 1:
+            n = 2
+
+        default:
+            n = 3
+
+    return n

@@ -159,8 +159,10 @@ int Coercion::climb(u32 module, u32 from, u32 to) {
     int steps = 0;
 
     // single inheritance (Hadley, 2026-09-02, and no interfaces) is what makes
-    // this a walk up a chain instead of a search through a graph
-    while (from != INVALID_TYPE) {
+    // this a walk up a chain instead of a search through a graph. One longer
+    // than the table has types went round: a cycle in the bases, which nothing
+    // rejects yet
+    while (from != INVALID_TYPE && steps <= (int) types->get_count()) {
         if (from == to) {
             return steps;
         }

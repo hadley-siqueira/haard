@@ -113,7 +113,9 @@ class Coercion:
         let types = &compilation->modules[where]->types
         let count = 0
 
-        while from != INVALID_TYPE:
+        # one longer than the table has types went round, a cycle in the bases,
+        # which nothing rejects yet
+        while from != INVALID_TYPE and count <= types->get_count():
             if from == to:
                 return count
 

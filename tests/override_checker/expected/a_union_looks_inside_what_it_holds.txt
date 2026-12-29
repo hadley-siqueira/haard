@@ -1,0 +1,10 @@
+error: a union cannot hold Below: nothing says which field is alive, so nothing could make, copy or end it
+  --> main.hd:24:5
+   |
+24 |     below : Below
+   |     ^^^^^
+error: a union cannot hold Carries: nothing says which field is alive, so nothing could make, copy or end it
+  --> main.hd:26:5
+   |
+26 |     carries : Carries
+   |     ^^^^^^^

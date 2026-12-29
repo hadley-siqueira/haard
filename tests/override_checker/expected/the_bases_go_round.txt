@@ -1,0 +1,10 @@
+error: this overrides Second.two, which gives back First*, and gives back Other*
+ --> main.hd:6:9
+  |
+6 |     def two : Other*
+  |         ^^^
+error: this overrides First.two, which gives back Other*, and gives back First*
+  --> main.hd:13:9
+   |
+13 |     def two : First*
+   |         ^^^

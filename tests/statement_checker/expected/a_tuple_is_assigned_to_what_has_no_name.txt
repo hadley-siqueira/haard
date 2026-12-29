@@ -1,0 +1,10 @@
+error: cannot assign (i32, i32, i32) to (i32, Text)
+  --> main.hd:29:11
+   |
+29 |     named = long
+   |           ^
+error: a literal cannot be (i32, Text)
+  --> main.hd:30:13
+   |
+30 |     named = 5
+   |             ^

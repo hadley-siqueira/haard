@@ -86,7 +86,11 @@ marked.
 - **A cycle in the bases would make the walk run forever.** Nothing rejects one
   yet (agenda 1.10 decided type cycles by value, not this), so `gather_bases`
   stops at a class it has already reached. That is not a diagnostic and does
-  not pretend to be one.
+  not pretend to be one. **Amended 2026-12-29:** two walks did not stop, record
+  0018's upcast (`Coercion::climb`) and the covariant return
+  (`OverrideChecker::distance`), and `hdc` never ended on a program that asked
+  either of them about such a class. Both give up past as many steps as the
+  module has types. Case `tests/override_checker/cases/the_bases_go_round`.
 
 ## Not decided here
 

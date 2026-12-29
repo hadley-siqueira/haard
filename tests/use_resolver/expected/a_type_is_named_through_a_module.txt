@@ -1,0 +1,20 @@
+error: cannot find 'Missing' in 'shapes'
+  --> app/main.hd:10:21
+   |
+10 |     let b : shapes::Missing
+   |                     ^^^^^^^
+error: 'total' is not a type
+  --> app/main.hd:11:21
+   |
+11 |     let c : shapes::total
+   |                     ^^^^^
+error: 'count' is not a type
+  --> app/main.hd:13:15
+   |
+13 |     let e : ::count
+   |               ^^^^^
+error: cannot find 'Nowhere' in the module scope
+  --> app/main.hd:14:15
+   |
+14 |     let f : ::Nowhere
+   |               ^^^^^^^

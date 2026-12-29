@@ -1,0 +1,15 @@
+error: cannot find 'missing' in this scope
+ --> main.hd:6:11
+  |
+6 |     xs += missing
+  |           ^^^^^^^
+error: cannot find 'missing' in this scope
+ --> main.hd:7:10
+  |
+7 |     c += missing
+  |          ^^^^^^^
+error: expected char, found an integer literal
+  --> main.hd:12:9
+   |
+12 |     c = 1
+   |         ^

@@ -145,3 +145,18 @@ that refused too much fails as surely as one that refused too little.
   a `pass` body, and a closure of one expression.
 - **`this_is_written_in_a_class`** -- `this` in a free function, twice, and
   in a closure inside a method, where it is fine.
+
+## What the bootstrap's sabotages asked for
+
+Four cases of 2026-12-29, each for a rule no case failed without:
+
+- **`a_path_that_does_not_give_back`** -- a `for` with a condition, an `elif`
+  that goes on, an integer's `switch` with no `default`, and a `default` that
+  goes on. Beside them a `for` with no condition and every variant of an enum.
+- **`a_pattern_that_is_wrong`** -- a number and two names that are no variant,
+  a variant of one thing taken apart in two, two cases sharing a block with
+  different names, and a second `default` over an integer.
+- **`a_tuple_is_assigned_to_what_has_no_name`** -- a tuple of another shape
+  given to a field and to an element, and one of another length refused.
+- **`a_pointer_moved_by_what_is_not_there`** -- `p += missing` is one error,
+  and a `char` is moved by a number and not given one.

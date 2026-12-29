@@ -1,0 +1,20 @@
+error: 'after_a_loop' can reach its end without giving back i32
+ --> main.hd:7:5
+  |
+7 | def after_a_loop : i32
+  |     ^^^^^^^^^^^^
+error: 'one_branch' can reach its end without giving back i32
+  --> main.hd:17:5
+   |
+17 | def one_branch : i32
+   |     ^^^^^^^^^^
+error: 'no_default' can reach its end without giving back i32
+  --> main.hd:28:5
+   |
+28 | def no_default : i32
+   |     ^^^^^^^^^^
+error: 'a_default_that_goes_on' can reach its end without giving back i32
+  --> main.hd:38:5
+   |
+38 | def a_default_that_goes_on : i32
+   |     ^^^^^^^^^^^^^^^^^^^^^^

@@ -1,0 +1,60 @@
+# Where a function can reach its end: one kind of statement each
+enum Way:
+    Left
+    Right
+
+# the loop ends when its condition does
+def after_a_loop : i32
+    for i = 0; i < 3; i += 1:
+        return i
+
+# and this one never does
+def for_ever : i32
+    for i = 0; ; i += 1:
+        if i > 3:
+            return i
+
+def one_branch : i32
+    @x : i32
+
+    if x > 0:
+        return 1
+    elif x < 0:
+        x = 2
+    else:
+        return 3
+
+# an integer is never covered
+def no_default : i32
+    @x : i32
+
+    switch x:
+        case 1:
+            return 1
+
+        case 2:
+            return 2
+
+def a_default_that_goes_on : i32
+    @x : i32
+
+    switch x:
+        case 1:
+            return 1
+
+        default:
+            x = 2
+
+# an enum is, by its variants
+def every_variant : i32
+    @way : Way
+
+    switch way:
+        case Left:
+            return 1
+
+        case Right:
+            return 2
+
+def main : i32
+    return 0

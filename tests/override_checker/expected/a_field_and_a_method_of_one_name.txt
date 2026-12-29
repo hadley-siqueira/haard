@@ -1,0 +1,15 @@
+error: this overrides Base.raw, which gives back char*, and gives back i32*
+  --> main.hd:19:9
+   |
+19 |     def raw : i32*
+   |         ^^^
+error: cannot find 'Missing' in this scope
+  --> main.hd:24:10
+   |
+24 |     @x : Missing
+   |          ^^^^^^^
+error: cannot find 'Missing' in this scope
+  --> main.hd:29:10
+   |
+29 |     @x : Missing
+   |          ^^^^^^^

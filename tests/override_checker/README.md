@@ -43,6 +43,9 @@ comes back still usable by someone who expected the base's answer?**
 | `a_pointer_does_not_override_a_reference` | covariance is between two pointers or two references, never across the two |
 | `a_different_signature_is_not_an_override` | different parameters are two real overloads, and their returns have nothing to do with each other |
 | `an_override_reaches_past_a_middle_class` | a class in between that writes no such method is walked through, and the override is found two steps up |
+| `a_field_and_a_method_of_one_name` | a field above is not overridden by a method, nor a field declared twice by a method; two functions whose signature did not build are not reported again |
+| `a_union_looks_inside_what_it_holds` | a struct whose **base** has a `destroy`, and an enum that carries something, are not plain |
+| `the_bases_go_round` | two classes that derive from each other end the walk up the bases, which ran for ever until 2026-12-29 |
 
 ## Why a value cannot be covariant
 

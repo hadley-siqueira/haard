@@ -598,8 +598,9 @@ int OverrideChecker::distance(u32 from, u32 to) {
     TypeTable* types = module->get_types();
     int steps = 0;
 
-    // single inheritance makes this a walk up a chain and never a search
-    while (from != INVALID_TYPE) {
+    // single inheritance makes this a walk up a chain and never a search. One
+    // longer than the table has types is a cycle in the bases, as in 'bases_of'
+    while (from != INVALID_TYPE && steps <= (int) types->get_count()) {
         if (from == to) {
             return steps;
         }

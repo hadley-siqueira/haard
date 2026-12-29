@@ -1,0 +1,33 @@
+class Text:
+    text : char*
+
+    def init : void
+        text = ""
+
+    def init : void
+        @from : char*
+
+        text = from
+
+# Another shape goes in an element at a time, and a target that is no name is
+# read once. What has another length, or is no tuple, does not go in
+class Holder:
+    pair : (i32, Text)
+
+def give : (i32, char*)
+    return (1, "one")
+
+def main : i32
+    let holder = Holder()
+    let named : (i32, Text) = (1, "one")
+    let source : (i32, char*) = (2, "two")
+    let long = (1, 2, 3)
+    let both : (i32, Text)[2]
+
+    both[0] = source
+    named = source
+    named = long
+    named = 5
+    holder.pair = give()
+
+    return 0

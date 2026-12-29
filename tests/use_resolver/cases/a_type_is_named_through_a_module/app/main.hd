@@ -1,0 +1,16 @@
+import app.shapes as shapes
+
+let count = 3
+
+class Here:
+    x : i32
+
+def main : i32
+    let a : shapes::Shape
+    let b : shapes::Missing
+    let c : shapes::total
+    let d : ::Here
+    let e : ::count
+    let f : ::Nowhere
+
+    return 0

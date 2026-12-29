@@ -1,0 +1,14 @@
+# one mistake is said once
+def main : i32
+    let xs = new i32[3]
+    let c = 'a'
+
+    xs += missing
+    c += missing
+    xs += 1
+
+    # a character moves by a number, and is not given one
+    c += 1
+    c = 1
+
+    return 0

@@ -1,0 +1,30 @@
+error: a pattern names a variant of Shape
+  --> main.hd:13:14
+   |
+13 |         case 3:
+   |              ^
+error: Shape has no variant named 'Triangle'
+  --> main.hd:16:14
+   |
+16 |         case Triangle:
+   |              ^^^^^^^^
+error: Shape has no variant named 'Hexagon'
+  --> main.hd:19:14
+   |
+19 |         case Hexagon:
+   |              ^^^^^^^
+error: 'Circle' carries 1 thing, and this takes 2 apart
+  --> main.hd:27:20
+   |
+27 |         case Circle(x, y):
+   |                    ^
+error: these cases share a block and do not bind the same names
+  --> main.hd:36:9
+   |
+36 |         case Square(y):
+   |         ^^^^
+error: this switch already has a 'default'
+  --> main.hd:49:9
+   |
+49 |         default:
+   |         ^^^^^^^

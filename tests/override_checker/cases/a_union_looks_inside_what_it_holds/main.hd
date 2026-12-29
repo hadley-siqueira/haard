@@ -1,0 +1,30 @@
+# what a union holds is plain when everything under it is
+struct Counted:
+    n : i32
+
+    def destroy : void
+        n = 0
+
+struct Below(Counted):
+    m : i32
+
+enum Bare:
+    One
+    Two
+
+enum Carries:
+    None
+    Some : i32
+
+struct Plain:
+    bare : Bare
+    next : Plain*
+
+union Any:
+    below : Below
+    bare : Bare
+    carries : Carries
+    plain : Plain
+
+def main : i32
+    return 0
