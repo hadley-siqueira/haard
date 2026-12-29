@@ -1,0 +1,137 @@
+# hdc.sugar.typed_lowerer -- what the two passes that take a statement apart in
+# the middle of the type phase have in common: where they are, and the nodes,
+# the names and the locals they write.
+#
+# In the C++ one each pass has its own copy of these.
+import hdc.token.token
+import hdc.ast.ast_builder
+import hdc.ast.ast_node
+import hdc.ast_query.ast_query
+import hdc.compilation.compilation
+import hdc.module.module
+import hdc.symbol_table.symbol_collector
+import hdc.type_table.claims
+import hdc.type_table.expression_typer
+import hdc.type_table.type_collector
+
+class TypedLowerer:
+    compilation : Compilation*
+    module : Module*
+    index : i32
+
+    builder : AstBuilder
+    query : AstQuery
+    symbols : SymbolCollector
+    typer : ExpressionTyper
+
+    # what every token written here points at, and so where a diagnostic about
+    # what this wrote points
+    like : i32
+
+    # one attempt per statement, whatever it ends in
+    seen : Claims
+
+    # across the whole compilation, so no two names are the same
+    counter : i32
+
+    def init : void
+        compilation = null
+        module = null
+        index = 0
+        like = 0
+        counter = 0
+
+    def set_compilation : void
+        @program : Compilation*
+
+        compilation = program
+        typer.set_compilation(program)
+
+    def set_collector : void
+        @collector : TypeCollector*
+
+        typer.set_collector(collector)
+
+    def enter : void
+        @where : i32
+
+        index = where
+        module = compilation->modules[where]
+        builder.set_ast(&module->ast)
+        query.set_module(module)
+        symbols.set_module(module)
+        typer.set_module(where)
+
+    def make_token : i32
+        @kind : TokenKind
+        @text : String
+
+        return module->add_synthetic_token(kind, text, like)
+
+    # a name no source can write, and no other lowering has
+    def name_for : i32
+        @prefix : char*
+
+        counter += 1
+
+        return make_token(TokenKind.Identifier, "${prefix}${counter - 1}")
+
+    def binary : i32
+        @kind : AstNodeKind
+        @token : TokenKind
+        @text : char*
+        @left : i32
+        @right : i32
+
+        return builder.make_binary_operator(kind, make_token(token, String(text)), left, right)
+
+    # 'let <name> = <expression>', the name an identifier that is a node
+    def make_let : i32
+        @name : i32
+        @expression : i32
+
+        let binding = builder.make_binding(builder.make_binding_name(name), 0, builder.make_binding_expression(expression))
+
+        return builder.make_let_declaration(make_token(TokenKind.Let, "let"), binding)
+
+    # The same, declared in this scope with the names the symbol phase would
+    # have given it. The type is written down, because what is typed next reads
+    # this local and the round that would infer it comes later
+    def make_local : i32
+        @scope : i32
+        @name : i32
+        @expression : i32
+        @type : i32
+
+        let statement = make_let(builder.make_identifier(name), expression)
+
+        symbols.collect_declaration(scope, statement, String())
+
+        let candidate = module->symbols.candidate_of(query.find_child(statement, AstNodeKind.Binding))
+
+        if candidate != 0:
+            module->symbols.candidates[candidate].type = type
+
+        return statement
+
+    # The statement becomes this block, in place: its index, its sibling and the
+    # scope it opened stay, and nothing else in the tree moves
+    def rewrite_into_block : void
+        @node : i32
+        @statements : Array<i32>&
+
+        let last = 0
+
+        module->ast.node(node).kind = AstNodeKind.Block
+        module->ast.node(node).children = 0
+
+        for statement in statements:
+            last = builder.add_child(node, last, statement)
+
+    # alone: what followed it where it stood does not follow it where it goes
+    def cut : i32
+        @node : i32
+
+        module->ast.node(node).sibling = 0
+
+        return node

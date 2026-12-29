@@ -1,0 +1,104 @@
+# hdc.tools.show_types -- one project with the type of every declaration, and
+# then what was said about it.
+#
+# The twin of tests/type_table/types.cpp, which prints after every phase: what
+# the checks say and the types only they make are not here yet, and
+# tests/run.sh says how each golden is read until they are.
+import std.path
+import hdc.ast_query.ast_query
+import hdc.source.source_file
+import hdc.compilation.compilation
+import hdc.module.module
+import hdc.symbol_table.symbol_table
+import hdc.tools.text
+import hdc.type_table.type_namer
+
+def main : i32
+    @args : String[]
+
+    if args.length() < 2:
+        println("usage: show_types <case directory>")
+        return 2
+
+    let directory = args[1]
+    let table = join(directory, "table.tbl")
+    let compilation : Compilation
+    let naming : SourceFile
+
+    if exists(table) and not compilation.set_roots(table):
+        println("table error: ${compilation.error}")
+        return 0
+
+    if not naming.open(join(directory, "entry").text()):
+        println("show_types: ${directory} names no entry")
+        return 2
+
+    compilation.build(join(directory, naming.line_text(1)))
+
+    let i = 0
+
+    while i < compilation.modules.length():
+        if compilation.modules[i]->parsed:
+            print_module(&compilation, i)
+
+        i += 1
+
+    # both spellings the case can be reached by are this machine's
+    let text = compilation.text_of_diagnostics()
+
+    text = without(text, canonical(directory) + String("/"))
+    text = without(text, directory + String("/"))
+
+    if not text.is_empty():
+        println("diagnostics:")
+        print(text)
+
+    return 0
+
+# every scope, every name and every candidate, in the order they were declared
+def print_module : void
+    @compilation : Compilation*
+    @index : i32
+
+    let module = compilation->modules[index]
+    let table = &module->symbols
+    let namer : TypeNamer
+    let scope = 1
+
+    namer.compilation = compilation
+    namer.qualified = true
+
+    if module->name.is_empty():
+        println("<unnamed>:")
+    else:
+        println("${module->name}:")
+
+    while scope < table->scopes.length():
+        let at = table->scopes[scope].symbols
+
+        while at != 0:
+            let one = table->symbols[at].candidates
+
+            while one != 0:
+                println("    ${name_of(module, table->candidates[one])}  ${namer.name_of(index, table->candidates[one].type)}")
+                one = table->candidates[one].next
+
+            at = table->symbols[at].next
+
+        scope += 1
+
+    println("  ${module->types.get_count()} types interned")
+
+# a generic parameter is its own identifier, and wraps no name
+def name_of : String
+    @module : Module*
+    @candidate : Candidate
+
+    let query : AstQuery
+
+    query.set_module(module)
+
+    if candidate.kind == SymbolKind.Generic:
+        return query.text_of(candidate.ast_node)
+
+    return query.get_declaration_name(candidate.ast_node)

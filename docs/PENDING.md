@@ -16,6 +16,9 @@ instruction* (5.1: built, record 0084).
 Taken off on 2026-12-15: *a pointer converted to a whole number is not lowered* (built by
 `87f5057`, case `pointers_and_numbers_either_way`).
 
+Taken off on 2026-12-22: *an error in a clone's field is reported twice* (one mistake is
+said once, record 0003, amended).
+
 Taken off on 2026-12-08: *a class's pointer given as its struct base's pointer is not
 moved by the IR* (found that day by `tests/native`; the lowerer moves it now wherever a
 value is given to something typed, case `a_class_is_given_as_its_struct_base`).
@@ -53,9 +56,8 @@ Record 0084's bootstrap, steps 2 and 3, is built (2026-12-21): `hdc --emit-asm` 
 `hasm`, which assembles itself natively into the same bytes and passes its own suite
 (`toolchain/hasm/tests/bootstrap.sh`, in `make check`). `bootstrap/` (`hdc` in Haard)
 went past the parser on 2026-12-22: `AstQuery`, the finder, the manifests, the module
-loop, the string table, the symbol table, the sugar, and the type phase but for the
-passes that take a `for x in` and a `switch` apart (6.4). Next there, those two, then the
-checks. The other choice is a round of the small bugs of section 1.
+loop, the string table, the symbol table, the sugar, and the whole type phase. Next
+there, the checks. The other choice is a round of the small bugs of section 1.
 
 ## 1. Bugs and gaps: the front end and the C++ path
 
@@ -140,9 +142,6 @@ checks. The other choice is a round of the small bugs of section 1.
    `tests/ir_layout/cases/a_struct_that_holds_itself_has_no_size` is one, and the IR
    says it has no size. The front end should refuse it. Found 2026-12-22 by the
    address sanitizer.
-19. **An error in a clone's field is reported twice**: a field `p : Pair<T>` with the
-   wrong number of arguments, once for the generic and once for its clone, on the same
-   line. Found 2026-12-22.
 
 ## 2. Decided, not built
 
@@ -237,15 +236,10 @@ checks. The other choice is a round of the small bugs of section 1.
 2. **`__fs_next_entry` reads no type from the directory**: `std.file` asks `__fs_stat`
    of each name a caller wants to know about, one system call a name.
 
-3. **Three cases of `tests/compilation` are compared up to their diagnostics**, which come
-   from phases not written in Haard yet; `bootstrap/tests/run.sh` names them in `later`,
-   and each fails there the day its phase prints something. One of `tests/sugar`,
-   `a_loop_takes_a_tuple_apart`, is skipped there (`elsewhere`) until the type phase
-   takes a `for x in` apart.
-4. **The type phase lacks its two lowerers**, of `for x in` and of `switch`: until then a
-   loop variable has no type in Haard. Expressions, overloads and what each name means
-   are written, and `type_expressions` compares them with the C++ phase, whose own
-   lowerer it stands in for. `tests/type_table` waits for the two.
+3. **Three cases of `tests/compilation` and nineteen of `tests/type_table` are compared
+   in part**: their goldens show what the checks say, which are not written in Haard yet.
+   `bootstrap/tests/run.sh` names them in `later` and `unchecked`, and each fails there the
+   day it could be compared whole.
 
 ## 7. The agenda (`docs/design/README.md`)
 

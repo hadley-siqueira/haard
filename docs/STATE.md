@@ -50,7 +50,7 @@ builds through those Makefiles, which is what keeps them true.
 |---|---|---|
 | 1 | load + resolve imports + collect symbols | per module, in the loop that discovers them |
 | 2 | collect types | what each declaration **wrote** |
-| 3 | infer types | what each binding was **given**, and where record 0040's `for x in` is taken apart |
+| 3 | infer types | what each binding was **given**, and where record 0040's `for x in` and record 0043's `switch` are taken apart. Asked again for the clones the checks make |
 | 4 | resolve uses | every name reported that nothing declares |
 | 5 | check statements | `return`, conditions, assignments |
 | 6 | check overrides | the return type of an override |
@@ -91,7 +91,13 @@ phase stopped at the same point, on every program of the suites. The second
 half followed, **expressions and overloads** (`ExpressionTyper`,
 `OverloadResolver`, `ResolutionTable`), compared the same way node by node; it
 found seven bugs in `hdc`, fixed (records 0018, 0037, 0039, 0043 and 0067,
-amended).
+amended). And the two passes that take a **`for x in` and a `switch`** apart
+(`ForEachLowerer`, `SwitchLowerer`), which closes the type phase: the same
+comparison now holds the whole tree, and `tests/type_table` judges it, 19 of
+its cases in part until the checks are written. Reading them found seven more in
+`hdc`, fixed (records 0003, 0027, 0039 and 0043, amended): the largest is that
+the body of a generic was inferred with its `T` unbound, so `let k = x.get()`
+in one was refused.
 See `bootstrap/README.md`.
 
 **A tuple is a struct the compiler writes**, since 2026-10-07 -- record 0067,

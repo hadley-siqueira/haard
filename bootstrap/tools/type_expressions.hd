@@ -1,9 +1,10 @@
 # hdc.tools.type_expressions -- programs with every expression given a type and
-# every name in it a declaration, and no phase after that.
+# every name in it a declaration, every loop and every 'switch' that has to be
+# one taken apart, and no phase after that.
 #
 # The twin of ../tests/type_expressions.cpp, and its output is the same byte for
-# byte: each name with its type, what every node was found to be, and the
-# diagnostics. No loop and no 'switch' is taken apart, which is a later phase's.
+# byte: each name with its type, the tree with what every node of it was found
+# to be, and the diagnostics.
 #
 #   type_expressions [<table.tbl, haard.pkg or -> <entry>]...
 import std.path
@@ -13,6 +14,7 @@ import hdc.compilation.compilation
 import hdc.module.module
 import hdc.module_finder.module_finder
 import hdc.symbol_table.symbol_table
+import hdc.tools.text
 import hdc.type_table.expression_typer
 import hdc.type_table.type_collector
 import hdc.type_table.type_namer
@@ -53,53 +55,23 @@ def show : void
 
     program.build(entry)
 
-    let types : TypeCollector
     let walker : Walker
     let i = 0
 
-    types.set_compilation(&program)
-    walker.set_compilation(&program, &types)
-
-    # the written pass has nothing left to do, and says where it stopped
-    while i < program.modules.length():
-        if program.modules[i]->parsed:
-            types.collected.add(i, program.modules[i]->symbols.candidates.length())
-
-        i += 1
-
-    infer_all(&program, types)
+    walker.set_compilation(&program, &program.types)
 
     while walker.walk_all():
-        infer_all(&program, types)
-
-    i = 0
+        program.infer_types()
 
     while i < program.modules.length():
         if program.modules[i]->parsed:
             println("module ${i}")
             print_names(&program, i)
-            print_nodes(&program, types, i)
+            print_nodes(&program, program.types, i)
 
         i += 1
 
     print(program.text_of_diagnostics())
-
-def infer_all : void
-    @program : Compilation*
-    @types : TypeCollector&
-
-    let grew = true
-
-    while grew:
-        let i = 0
-
-        grew = false
-
-        while i < program->modules.length():
-            if program->modules[i]->parsed and types.infer(i):
-                grew = true
-
-            i += 1
 
 # Types what stands in a statement, the way a checker of statements would and
 # with nothing checked
@@ -171,6 +143,10 @@ class Walker:
 
         let opened = module->symbols.scope_owned_by(node)
         let first = query.first_child(node)
+
+        # not a program yet (record 0002)
+        if query.is_an_unbound_generic(node):
+            return
 
         if opened != 0:
             scope = opened
@@ -289,34 +265,35 @@ def print_names : void
     for made in module->instantiations:
         println("  ${made.origin} made ${made.made}")
 
-# Every node something was found of: its type, the declaration it means, and
-# what the phases after this one ask of it. Numbered as the tree is read, since
-# the nodes a pass makes are pushed in an order that means nothing
+# The tree, and of every node something was found of its type, the declaration
+# it means, and what the phases after this one ask of it. With the depth and
+# not the index, since the nodes a pass makes are pushed in an order that means
+# nothing
 def print_nodes : void
     @program : Compilation*
     @types : TypeCollector&
     @index : i32
 
     let module = program->modules[index]
-    let count = 0
 
     types.typer.set_module(index)
-    print_node(module, types, module->ast.root, count)
+    print_node(module, types, module->ast.root, 0)
     println("  ${module->ast.nodes.length()} nodes, ${module->types.get_count()} types")
 
 def print_node : void
     @module : Module*
     @types : TypeCollector&
     @node : i32
-    @count : i32&
+    @depth : i32
 
     let found = module->resolutions.get(node)
-
-    count += 1
+    let current = module->ast.node(node)
+    let line = "  ${depth} ${tag_of(&current.kind)} ${module->token_value(current.token)}"
 
     if found.type != 0 or found.candidate != 0:
-        let line = "  ${count}: ${found.type} ${found.module}.${found.candidate}"
         let variant = module->waiting_variant(node)
+
+        line.append(" : ${found.type} ${found.module}.${found.candidate}")
 
         if module->held_in_temporary(node):
             line.append(" held")
@@ -333,10 +310,10 @@ def print_node : void
         if types.typer.is_temporary(node):
             line.append(" temporary")
 
-        println(line)
+    println(line)
 
     let child = module->ast.node(node).children
 
     while child != 0:
-        print_node(module, types, child, count)
+        print_node(module, types, child, depth + 1)
         child = module->ast.node(child).sibling

@@ -1,5 +1,7 @@
 # hdc.tools.text -- what the tools share about text. Not a tool: it has no
 # 'main'.
+import hdc.ast.ast_node
+import hdc.token.token
 
 # the text with every 'part' taken out of it
 def without : String
@@ -35,3 +37,15 @@ def slice_is : bool
         i += 1
 
     return true
+
+# An enum has no cast to a number, so its tag, a byte, is read where it is kept. The
+# two enums are written in the C++ one's order, which is what this compares
+def tag_of : i32
+    @kind : AstNodeKind*
+
+    return *(kind as u8*) as i32
+
+def tag_of : i32
+    @kind : TokenKind*
+
+    return *(kind as u8*) as i32

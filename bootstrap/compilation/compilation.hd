@@ -3,9 +3,9 @@
 #
 # The twin of src/haard/compilation/, as far as the phases written in Haard
 # go: scan, parse, follow the imports, take the sugar apart, collect the
-# symbols, and give every declaration the type it wrote. The expressions and
-# the checks take their places in 'build' as they are written, and so does the
-# support package (docs/PENDING.md, 2.4).
+# symbols, and give every declaration its type, with the loops and the switches
+# taken apart. The checks take their places in 'build' as they are written, and
+# so does the support package (docs/PENDING.md, 2.4).
 import hdc.module.module
 import hdc.scanner.scanner
 import hdc.parser.parser
@@ -14,6 +14,7 @@ import hdc.module_finder.module_finder
 import hdc.manifest.package_loader
 import hdc.string_table.string_table
 import hdc.sugar.sugar_lowerer
+import hdc.sugar.switch_lowerer
 import hdc.symbol_table.symbol_collector
 import hdc.type_table.type_collector
 
@@ -35,11 +36,18 @@ class Compilation:
     runtime_root : i32
     runtime_directory : String
     parsing_only : bool
+    written_only : bool
+
+    # one of each for the whole compilation, since what they typed and looked
+    # at is a mark they keep, and a later phase makes clones too
+    types : TypeCollector
+    switches : SwitchLowerer
 
     def init : void
         has_table = false
         runtime_root = INVALID_ROOT
         parsing_only = false
+        written_only = false
 
     def destroy : void
         let i = 0
@@ -78,6 +86,10 @@ class Compilation:
 
     def stop_after_parsing : void
         parsing_only = true
+
+    # every declaration with the type it WROTE, and nothing inferred
+    def stop_after_written_types : void
+        written_only = true
 
     def build : bool
         @entry : String
@@ -302,10 +314,11 @@ class Compilation:
     # it, which may be one already passed. The names an assignment declares
     # come after the types of the round, since a base's field is a name in view
     def collect_types : void
-        let collector : TypeCollector
         let grew = true
 
-        collector.set_compilation(this)
+        types.set_compilation(this)
+        switches.set_compilation(this)
+        switches.set_collector(&types)
 
         while grew:
             grew = false
@@ -313,7 +326,7 @@ class Compilation:
             let i = 0
 
             while i < modules.length():
-                if modules[i]->parsed and collector.collect(i):
+                if modules[i]->parsed and types.collect(i):
                     grew = true
 
                 i += 1
@@ -321,7 +334,35 @@ class Compilation:
             i = 0
 
             while i < modules.length():
-                if modules[i]->parsed and collector.declare(i):
+                if modules[i]->parsed and types.declare(i):
+                    grew = true
+
+                i += 1
+
+        if not written_only:
+            infer_types()
+
+    # What each binding was given, once every written type is there. A switch
+    # needs the type of its subject to be taken apart, and what that writes, and
+    # any clone it made, is the next round's
+    def infer_types : void
+        let grew = true
+
+        while grew:
+            let i = 0
+
+            grew = false
+
+            while i < modules.length():
+                if modules[i]->parsed and types.infer(i):
+                    grew = true
+
+                i += 1
+
+            i = 0
+
+            while i < modules.length():
+                if modules[i]->parsed and switches.lower(i):
                     grew = true
 
                 i += 1

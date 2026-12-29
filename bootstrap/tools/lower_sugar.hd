@@ -11,6 +11,7 @@ import hdc.scanner.scanner
 import hdc.parser.parser
 import hdc.pretty_printer.pretty_printer
 import hdc.sugar.sugar_lowerer
+import hdc.tools.text
 
 def main : i32
     @args : String[]
@@ -83,15 +84,3 @@ def dump : void
         println(line)
         dump(module, current.children, depth + 1)
         node = current.sibling
-
-# An enum has no cast to a number, so its tag, a byte, is read where it is kept. The
-# two enums are written in the C++ one's order, which is what this compares
-def tag_of : i32
-    @kind : AstNodeKind*
-
-    return *(kind as u8*) as i32
-
-def tag_of : i32
-    @kind : TokenKind*
-
-    return *(kind as u8*) as i32

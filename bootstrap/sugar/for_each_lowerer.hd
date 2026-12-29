@@ -1,0 +1,443 @@
+# hdc.sugar.for_each_lowerer -- 'for x in <something>', taken apart into the
+# loop it is by what is walked: a class by its cursor, a fixed array by its
+# length, a range by its two ends (record 0040).
+#
+# The twin of src/haard/sugar/for_each_lowerer.cpp, function by function, and
+# the reasons are written there. The collector asks for it at the loop
+# variable, when the sequence was typed and the body was not.
+import hdc.token.token
+import hdc.ast.ast_node
+import hdc.compilation.compilation
+import hdc.module.module
+import hdc.sugar.typed_lowerer
+import hdc.type_table.type_table
+
+class ForEachLowerer(TypedLowerer):
+    # The binding the loop variable points at from now on, 0 when the loop was
+    # left standing, which is every refusal. 'written' is the type it must be
+    # given when this knows it, which is a range's
+    def lower : i32
+        @where : i32
+        @scope : i32
+        @for_each : i32
+        @written : i32&
+
+        # the sequence may instantiate a generic with a loop of its own, which
+        # is taken apart, in another module, before this one is done
+        let nested = module != null
+        let held_index = index
+        let held_like = like
+
+        enter(where)
+
+        let binding = lower_here(scope, for_each, written)
+
+        if nested:
+            enter(held_index)
+            like = held_like
+
+        return binding
+
+    def lower_here : i32
+        @scope : i32
+        @for_each : i32
+        @written : i32&
+
+        written = INVALID_TYPE
+
+        if not seen.claim(index, for_each):
+            return 0
+
+        like = query.token_of(for_each)
+
+        let sequence = 0
+
+        for child in query.get_children(query.find_child(for_each, AstNodeKind.ForHead)):
+            sequence = child
+
+        # 'for x not in xs' parses as one of these
+        if sequence == 0:
+            module->report(for_each, "a 'for' walks what is written after 'in'")
+            return 0
+
+        if query.kind_of(sequence) != AstNodeKind.In:
+            module->report(sequence, "a 'for' walks what is written after 'in'")
+            return 0
+
+        let variables = query.get_loop_variables(for_each)
+
+        if variables.length() != 1:
+            module->report(for_each, "a 'for ... in' binds one name, and this writes ${variables.length()}: a tuple is taken apart with its brackets, 'for (k, v) in'")
+            return 0
+
+        let container = query.sibling_of(query.first_child(sequence))
+
+        if container == 0:
+            module->report(sequence, "a 'for' walks what is written after 'in'")
+            return 0
+
+        # from here on a diagnostic is about the sequence
+        if query.token_of(container) != 0:
+            like = query.token_of(container)
+
+        # a range is syntax and has no type to ask about
+        if query.kind_of(container) == AstNodeKind.ExclusiveRange or query.kind_of(container) == AstNodeKind.InclusiveRange:
+            return over_a_range(scope, for_each, variables[0], container, written)
+
+        let type = typer.type_of(index, scope, container, INVALID_TYPE)
+
+        # reported where it was written
+        if type == INVALID_TYPE:
+            return 0
+
+        let walked = through_a_pointer(type)
+        let entry = module->types.get(walked)
+
+        if entry.kind == TypeKind.Named:
+            # 'for (k, v) in c' walks 'c.items()' when what 'c.iterator()'
+            # gives is no such tuple (record 0067)
+            let length = module->get_pattern_length(query.token_of(for_each))
+
+            if length > 1 and not gives_a_tuple(scope, container, walked, length) and typer.has_member(walked, "items"):
+                container = call_on(cut(container), "items")
+
+            return over_a_cursor(scope, for_each, variables[0], container)
+
+        if entry.kind == TypeKind.Array and entry.subject != NO_LENGTH:
+            return over_a_fixed_array(scope, for_each, variables[0], container, entry.subject)
+
+        module->report(container, "${typer.name_of(type)} is not something a 'for ... in' can walk")
+
+        return 0
+
+    # a pointer to a class is walked like the class: '.' reads both
+    def through_a_pointer : i32
+        @type : i32
+
+        let value = module->types.value_of(type)
+
+        if module->types.is_a(value, TypeKind.Pointer):
+            return module->types.first_argument(value)
+
+        return value
+
+    #     let __c0 = xs.iterator()
+    #
+    #     while __c0.has_next():
+    #         let x = __c0.next()
+    def over_a_cursor : i32
+        @scope : i32
+        @for_each : i32
+        @variable : i32
+        @container : i32
+
+        let body = query.get_block(for_each)
+        let name = name_for("__c")
+        let statements : Array<i32>
+
+        cut(container)
+
+        # not for a class with no 'iterator', which is about to be refused with
+        # its loop left as it stands
+        let type = typer.type_of(index, scope, container, INVALID_TYPE)
+
+        if type != INVALID_TYPE and typer.has_member(through_a_pointer(type), "iterator"):
+            container = hold(scope, container, statements)
+
+        let made = call_on(container, "iterator")
+
+        type = typer.type_of(index, scope, made, INVALID_TYPE)
+
+        # The typer has just said there is no 'iterator'. The loop is left
+        # standing, and the name this made is taken off it
+        if type == INVALID_TYPE:
+            cut(container)
+            return 0
+
+        statements.add(make_local(scope, name, made, type))
+
+        let loop = builder.make_while(make_token(TokenKind.While, "while"))
+        let last = builder.add_child(loop, 0, call_on(builder.make_identifier(name), "has_next"))
+
+        builder.add_child(loop, last, body)
+
+        # at the top of the body, where a 'continue' cannot skip it
+        let declaration = make_loop_binding(variable, call_on(builder.make_identifier(name), "next"))
+
+        prepend(body, declaration)
+        statements.add(loop)
+        rewrite_into_block(for_each, statements)
+
+        return query.first_child(declaration)
+
+    #     let __i0 = 0
+    #
+    #     for ; __i0 < 3; __i0 = __i0 + 1:
+    #         let x = fixed[__i0]
+    #
+    # It is indexed every turn: a local of it would be a copy, and writing 'x'
+    # would write the copy
+    def over_a_fixed_array : i32
+        @scope : i32
+        @for_each : i32
+        @variable : i32
+        @container : i32
+        @length : i32
+
+        let body = query.get_block(for_each)
+        let name = name_for("__i")
+        let statements : Array<i32>
+
+        container = hold(scope, cut(container), statements)
+        statements.add(make_local(scope, name, integer("0"), module->types.builtin(BUILTIN_I32)))
+
+        let bracket = make_token(TokenKind.LeftSquareBracket, "[")
+        let declaration = make_loop_binding(variable, builder.make_index(bracket, container, builder.make_identifier(name)))
+
+        prepend(body, declaration)
+        statements.add(counted_loop(name, condition_of(name, integer("${length}"), false), body))
+        rewrite_into_block(for_each, statements)
+
+        return query.first_child(declaration)
+
+    #     let __e0 = 10
+    #     let i = 0
+    #
+    #     for ; i < __e0; i = i + 1:
+    #
+    # and the inclusive one, which asks whether there is another turn before
+    # stepping, since the end may be the largest value of its type:
+    #
+    #     let __e0 = last
+    #     let i = 0
+    #     let __m1 = i <= __e0
+    #     let __d2 = __e0 - __e0
+    #
+    #     for ; __m1; __m1 = i < __e0:
+    #         i = i + __d2
+    #         __d2 = 1
+    def over_a_range : i32
+        @scope : i32
+        @for_each : i32
+        @variable : i32
+        @range : i32
+        @written : i32&
+
+        let body = query.get_block(for_each)
+        let from = query.first_child(range)
+        let to = query.sibling_of(from)
+
+        if from == 0 or to == 0:
+            module->report(range, "a range needs both of its ends")
+            return 0
+
+        cut(from)
+        cut(to)
+
+        # the end decides the type of the variable: a written '0' has none
+        let name = name_for("__e")
+
+        written = typer.type_of(index, scope, to, INVALID_TYPE)
+
+        let statements : Array<i32>
+
+        statements.add(make_local(scope, name, to, written))
+
+        let declaration = make_loop_binding(variable, from)
+        let walked = query.token_of(variable)
+
+        statements.add(declaration)
+
+        if query.kind_of(range) == AstNodeKind.ExclusiveRange:
+            statements.add(counted_loop(walked, condition_of(walked, builder.make_identifier(name), false), body))
+            rewrite_into_block(for_each, statements)
+            return query.first_child(declaration)
+
+        let more = name_for("__m")
+        let step = name_for("__d")
+
+        statements.add(make_local(scope, more, condition_of(walked, builder.make_identifier(name), true), module->types.builtin(BUILTIN_BOOL)))
+
+        # the zero of the end's own type
+        let zero = binary(AstNodeKind.Minus, TokenKind.Minus, "-", builder.make_identifier(name), builder.make_identifier(name))
+
+        statements.add(make_local(scope, step, zero, written))
+        prepend(body, assign(step, integer("1")))
+        prepend(body, assign(walked, sum_of(walked, builder.make_identifier(step))))
+        statements.add(loop_of(builder.make_identifier(more), assign(more, condition_of(walked, builder.make_identifier(name), false)), body))
+        rewrite_into_block(for_each, statements)
+
+        return query.first_child(declaration)
+
+    # 'for ; <condition> ; <name> = <name> + 1:', and not a 'while' with the
+    # step in the body, which a 'continue' would skip
+    def counted_loop : i32
+        @name : i32
+        @condition : i32
+        @body : i32
+
+        return loop_of(condition, assign(name, sum_of(name, integer("1"))), body)
+
+    def loop_of : i32
+        @condition : i32
+        @stepped : i32
+        @body : i32
+
+        let loop = builder.make_for(make_token(TokenKind.For, "for"))
+        let last = builder.add_child(loop, 0, builder.make_for_head())
+        let part = builder.make_for_condition()
+
+        builder.add_child(part, 0, condition)
+        last = builder.add_child(loop, last, part)
+        part = builder.make_for_increment()
+        builder.add_child(part, 0, stepped)
+        last = builder.add_child(loop, last, part)
+        builder.add_child(loop, last, body)
+
+        return loop
+
+    def assign : i32
+        @name : i32
+        @value : i32
+
+        return binary(AstNodeKind.Assignment, TokenKind.Assignment, "=", builder.make_identifier(name), value)
+
+    def sum_of : i32
+        @name : i32
+        @value : i32
+
+        return binary(AstNodeKind.Plus, TokenKind.Plus, "+", builder.make_identifier(name), value)
+
+    def condition_of : i32
+        @name : i32
+        @limit : i32
+        @inclusive : bool
+
+        if inclusive:
+            return binary(AstNodeKind.LessThanOrEqual, TokenKind.LessThanOrEqual, "<=", builder.make_identifier(name), limit)
+
+        return binary(AstNodeKind.LessThan, TokenKind.LessThan, "<", builder.make_identifier(name), limit)
+
+    # the identifier the source wrote becomes the binding's, so its text and
+    # its position are still the author's
+    def make_loop_binding : i32
+        @variable : i32
+        @expression : i32
+
+        return make_let(cut(variable), expression)
+
+    # Whether walking this gives a tuple of this length, asked of a copy and
+    # only through members the class has, so it changes and reports nothing
+    def gives_a_tuple : bool
+        @scope : i32
+        @container : i32
+        @type : i32
+        @length : i32
+
+        if not typer.has_member(type, "iterator"):
+            return true
+
+        let made = call_on(builder.clone(container), "iterator")
+        let cursor = typer.type_of(index, scope, made, INVALID_TYPE)
+
+        if cursor == INVALID_TYPE or not typer.has_member(module->types.value_of(cursor), "next"):
+            return true
+
+        let given = typer.type_of(index, scope, call_on(made, "next"), INVALID_TYPE)
+
+        if given == INVALID_TYPE:
+            return true
+
+        given = module->types.value_of(given)
+
+        return module->types.is_a(given, TypeKind.Tuple) and module->types.get_arguments(given).length() == length
+
+    # A cursor points at what it walks, and a value with no name dies with the
+    # statement that built it. So each gets a local before the cursor, the
+    # receivers first and innermost first, the order they are evaluated in.
+    # Gives back what stands in the node's place, itself when it has a name
+    def hold : i32
+        @scope : i32
+        @node : i32
+        @statements : Array<i32>&
+
+        hold_receivers(scope, node, statements)
+
+        switch query.kind_of(node):
+            case Identifier:
+            case Scope:
+            case Dot:
+            case Arrow:
+            case Dereference:
+            case Parenthesis:
+                return node
+
+            default:
+                pass
+
+        let type = module->resolutions.get(node).type
+
+        if not module->types.is_a(type, TypeKind.Named):
+            return node
+
+        let name = name_for("__s")
+
+        statements.add(make_local(scope, name, node, type))
+
+        return builder.make_identifier(name)
+
+    # the left of a '.', of a '[]', and of the '.' a method is called by
+    def hold_receivers : void
+        @scope : i32
+        @node : i32
+        @statements : Array<i32>&
+
+        let child = query.first_child(node)
+
+        if child == 0:
+            return
+
+        switch query.kind_of(node):
+            case Call:
+                if query.kind_of(child) == AstNodeKind.Dot or query.kind_of(child) == AstNodeKind.Arrow:
+                    hold_receivers(scope, child, statements)
+
+                return
+
+            case Dot:
+            case Arrow:
+            case Index:
+            case Parenthesis:
+                pass
+
+            default:
+                return
+
+        let after = query.sibling_of(child)
+        let held = hold(scope, cut(child), statements)
+
+        module->ast.node(held).sibling = after
+        module->ast.node(node).children = held
+
+    # '<receiver>.<method>()'
+    def call_on : i32
+        @receiver : i32
+        @method : char*
+
+        let name = builder.make_identifier(make_token(TokenKind.Identifier, String(method)))
+        let callee = binary(AstNodeKind.Dot, TokenKind.Dot, ".", receiver, name)
+        let open = make_token(TokenKind.LeftParenthesis, "(")
+
+        return builder.make_call(open, callee, builder.make_arguments(open))
+
+    def integer : i32
+        @digits : String
+
+        return builder.make_literal(AstNodeKind.IntegerLiteral, make_token(TokenKind.IntegerLiteral, digits))
+
+    def prepend : void
+        @block : i32
+        @statement : i32
+
+        module->ast.node(statement).sibling = query.first_child(block)
+        module->ast.node(block).children = statement

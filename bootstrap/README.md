@@ -1,12 +1,13 @@
 # hdc, in Haard
 
 The Haard compiler written in Haard. **The scanner, the parser, the module
-loop, the sugar, the symbol table and the types so far**: a
-program is read from its table or its manifests, every module it reaches is
-found, scanned, parsed, its sugar taken apart and its names collected, and
-every declaration and every expression has its type, and every name the
-declaration it means. They are judged by the C++
-compiler's own suites, 547 cases, byte for byte but for three whose diagnostics come from phases not written here yet.
+loop, the sugar, the symbol table and the types**: a program is read from its
+table or its manifests, every module it reaches is found, scanned, parsed, its
+sugar taken apart and its names collected, and every declaration and every
+expression has its type, and every name the declaration it means, with its loops
+and its switches taken apart. They are judged by the C++ compiler's own suites,
+618 cases, byte for byte but for 22 whose goldens show what phases not written
+here yet say.
 
 It is laid out as a real Haard project and built the way one is: a manifest
 written by hand, `hdc` writing the whole program as one C++ file, and a C++
@@ -47,6 +48,9 @@ dumps points at one function here and its namesake there.
 | `manifest/package_loader.hd` | `hdc.manifest.package_loader` | `src/haard/manifest/package_loader.cpp` |
 | `compilation/compilation.hd` | `hdc.compilation.compilation` | `src/haard/compilation/`, as far as the imports |
 | `sugar/sugar_lowerer.hd` | `hdc.sugar.sugar_lowerer` | `src/haard/sugar/sugar_lowerer.cpp` |
+| `sugar/typed_lowerer.hd` | `hdc.sugar.typed_lowerer` | what the two below have in common; each has its own copy there |
+| `sugar/for_each_lowerer.hd` | `hdc.sugar.for_each_lowerer` | `src/haard/sugar/for_each_lowerer.cpp` |
+| `sugar/switch_lowerer.hd` | `hdc.sugar.switch_lowerer` | `src/haard/sugar/switch_lowerer.cpp` |
 | `string_table/string_table.hd` | `hdc.string_table.string_table` | `src/haard/string_table/` |
 | `symbol_table/symbol_table.hd` | `hdc.symbol_table.symbol_table` | `src/haard/symbol_table/symbol_table.cpp` |
 | `symbol_table/symbol_collector.hd` | `hdc.symbol_table.symbol_collector` | `src/haard/symbol_table/symbol_collector.cpp` |
@@ -58,7 +62,8 @@ dumps points at one function here and its namesake there.
 | `type_table/type_builder.hd` | `hdc.type_table.type_builder` | `src/haard/type_table/type_builder.cpp` |
 | `type_table/instantiator.hd` | `hdc.type_table.instantiator` | `src/haard/type_table/instantiator.cpp` |
 | `type_table/coercion.hd` | `hdc.type_table.coercion` | `src/haard/type_table/coercion.cpp` |
-| `type_table/type_collector.hd` | `hdc.type_table.type_collector` | `src/haard/type_table/type_collector.cpp`, but for the loop variables |
+| `type_table/type_collector.hd` | `hdc.type_table.type_collector` | `src/haard/type_table/type_collector.cpp` |
+| `type_table/claims.hd` | `hdc.type_table.claims` | the `std::set`s of a module and a node its passes keep |
 | `type_table/expression_typer.hd` | `hdc.type_table.expression_typer` | `src/haard/type_table/expression_typer.cpp` |
 | `type_table/type_namer.hd` | `hdc.type_table.type_namer` | `ExpressionTyper::name_in`, in `src/haard/type_table/` |
 | `tools/dump_tokens.hd` | `hdc.tools.dump_tokens` | `tests/scanner/dump_tokens.cpp` |
@@ -104,29 +109,33 @@ with the goldens that suite already holds:
 | `tests/module_finder` (22) | `find_modules` | what each import resolves to |
 | `tests/compilation` (19) | `build_modules` | the modules, in order, and what each depends on |
 | `tests/symbol_table` (14) | `collect_symbols` | the scopes, the names in each, the candidates of each name |
-| `tests/sugar` (19) | `show_sugar` | the entry module written back with its sugar taken apart |
+| `tests/sugar` (20) | `show_sugar` | the entry module written back with its sugar taken apart |
+| `tests/type_table` (70) | `show_types` | the type of every declaration, and what was said |
 | `tests/string_table` (1) | `check_strings` | no golden: the two programs make the same checks and must print the same |
 
 Three cases of `tests/compilation` end in a diagnostic of a phase that is not
 written here yet. `tests/run.sh` names them, compares them up to the
 diagnostics, and fails the day one is printed, so the list cannot go stale.
 
-`tests/sugar` prints once every phase has run, and one of its cases,
-`a_loop_takes_a_tuple_apart`, shows a loop the type phase took apart. It is
-skipped by name, and `lower_sugar` covers it: that one stops at the end of the
-pass, in both languages, and `tests/run.sh` compares the two on every `.hd` of
-the repository -- the tree written back, each node with where its token points,
-and what the pass marks for the phases after it, which no golden shows.
+Nineteen of `tests/type_table` show what the checks say, or a type or a clone
+only they make. Those have to print nothing their golden does not, and to
+differ from it, so that list cannot go stale either.
 
-`tests/type_table` prints once every `for x in` and `switch` was taken apart, so
-it waits for those two passes. Until then `collect_types` judges what a declaration **wrote**: it stops both
-compilers there and compares, on every program of the suites and on the
-bootstrap's own tools, each name with its type and its base, the clones, what a
-few names reach from each scope, and record 0018's list between the types of
-each module. And `type_expressions` judges what is **inferred**, with no loop
-taken apart on either side: the type of every binding and of every expression
-that stands in a statement, the declaration each name and each call means, what
-is a place and what is held in a temporary, and every diagnostic of it.
+Three comparisons have no golden, because no suite shows what they do. Each
+runs a tool here and its C++ twin in `tests/`:
+
+- `lower_sugar` stops at the end of the sugar, on every `.hd` of the
+  repository: the tree written back, each node with where its token points, and
+  what the pass marks for the phases after it.
+- `collect_types` stops at what a declaration **wrote**, on every program of
+  the suites and on the bootstrap's own tools: each name with its type and its
+  base, the clones, what a few names reach from each scope, and record 0018's
+  list between the types of each module.
+- `type_expressions` stops at the end of the type phase, on the same programs:
+  the whole tree with its loops and its switches taken apart, the type of every
+  binding and of every expression that stands in a statement, the declaration
+  each name and each call means, what is a place and what is held in a
+  temporary, and every diagnostic of it.
 
 So the answer to every case was written down before a line of this was, by
 the C++ phase this one has to agree with. The round trip is the parser
@@ -213,10 +222,26 @@ The types found seven, all in `hdc` and all fixed:
 - **`i32[0x10]` had ten elements** and `t[0xf]` was `t[0]`: both were read off
   their decimal digits. Record 0067, amended.
 
+The two passes that take a `for x in` and a `switch` apart found seven more, by
+reading them before writing them again. All fixed:
+
+- **The body of a generic was inferred with its `T` unbound**: `let k =
+  x.get()` was refused in the generic, about no program, and so was
+  `switch x.get()`. Record 0039, amended.
+- **A name declared by an assignment** had no type in a `let` below it, and was
+  not declared in a clone made while inferring. Record 0027, amended.
+- **A `default` alone, or before a `case`**, did not compile in a `switch` over
+  a class or a String; two of them, and a last `case` with no block, were not
+  reported. Record 0043, amended.
+- **A `switch` over a `symbol`** was refused. The same record.
+- **A `switch` in a clone made by the checks** was never taken apart. Record
+  0039, amended.
+- **One mistake in what a `switch` walks was said up to four times.** Record
+  0003, amended.
+
 ## What is next
 
-The two passes that take apart a `for x in` and a `switch`. Then
-`tests/type_table` is their judge, and the checks follow.
+The checks: `UseResolver`, `StatementChecker` and `OverrideChecker`.
 Each is judged by its own suite's goldens, the way these are. The support
 package (`docs/PENDING.md`, 2.4) enters with the first phase that needs it.
 

@@ -18,6 +18,8 @@
 #                                                  goldens, so the two programs
 #                                                  are run and compared
 #   tests/sugar          build/show_sugar          the sugar taken apart
+#   tests/type_table     build/show_types          the type of every declaration,
+#                                                  as far as the type phase goes
 #   lower_sugar.cpp      build/lower_sugar         the same with no phase after
 #                                                  it, over every source of the
 #                                                  repository
@@ -25,8 +27,10 @@
 #                                                  as its type, over every
 #                                                  program of the suites
 #   type_expressions.cpp build/type_expressions    every expression with its
-#                                                  type and what each name in
-#                                                  it means, over the same
+#                                                  type, what each name in it
+#                                                  means, and the loops and the
+#                                                  switches taken apart, over
+#                                                  the same
 #
 # Each suite runs from its own directory and names a case 'cases/<name>.hd',
 # or 'cases/<name>' where a case is a directory, because that is how its
@@ -84,9 +88,47 @@ later=" a_module_named_like_the_runtimes_is_not_it \
 the_runtime_comes_after_the_program \
 the_same_sources_checked_in_full "
 
-# The case of tests/sugar whose golden shows a loop the type phase took apart.
-# lower_sugar, below, compares it at the end of the pass itself
-elsewhere=a_loop_takes_a_tuple_apart
+# The cases of tests/type_table whose goldens show what the phases after the
+# types say, or the types and the clones only they make. Each has to print
+# nothing its golden does not, but for a count and for a type not found yet,
+# and to differ from it: the day it does not, it fails here and comes off
+unchecked=" a_bare_variant_needs_one_parameter \
+a_binding_is_a_copy_of_what_it_is_given \
+a_char_moves_by_a_whole_number \
+a_clone_is_inferred_in_the_middle_of_an_expression \
+a_closure_takes_its_types_from_where_it_goes \
+a_constant_that_cannot_be_meant \
+a_generic_class_is_solved_from_its_arguments \
+a_member_type_crosses_a_module \
+a_method_that_is_not_there \
+a_move_is_written_and_never_inferred \
+a_pointer_has_only_plus_and_minus \
+a_tuple_literal_argument_must_fit \
+a_type_argument_list_belongs_to_a_call \
+a_type_that_names_nothing \
+a_value_that_owns_is_not_copied \
+super_needs_a_base \
+the_new_kinds_and_what_they_reject \
+what_a_call_may_take \
+what_an_operand_may_be "
+
+# judge <suite> <case> <what the tool printed>: prints what is wrong, if any
+judge() {
+    if [ "$1" != type_table ] || [[ "$unchecked" != *" $2 "* ]]; then
+        diff -u <(golden_of "$1" "$2") <(printf '%s\n' "$3")
+        return
+    fi
+
+    local difference
+
+    if difference=$(diff "expected/$2.txt" <(printf '%s\n' "$3")); then
+        echo "the same as its golden now: take it off the list"
+        return 1
+    fi
+
+    ! printf '%s\n' "$difference" | grep '^>' \
+        | grep -v -e ' types interned$' -e '<none>$'
+}
 
 golden_of() {
     if [ "$1" = compilation ] && [[ "$later" == *" $2 "* ]]; then
@@ -129,12 +171,6 @@ suite() {
         case_name=$(basename "$case" .hd)
         done=$((done + 1))
 
-        if [ "$name/$case_name" = "sugar/$elsewhere" ]; then
-            printf '[%3d/%d] SKIP  %s (compared by lower_sugar)\n' \
-                "$done" "$total" "$case_name"
-            continue
-        fi
-
         if [ "$shape" = directory ]; then
             got=$(timeout 5 "$tool" "cases/$case_name" 2>&1)
         elif [ "$shape" = reprint ]; then
@@ -153,8 +189,7 @@ suite() {
             continue
         fi
 
-        if ! difference=$(diff -u <(golden_of "$name" "$case_name") \
-                              <(printf '%s\n' "$got")); then
+        if ! difference=$(judge "$name" "$case_name" "$got"); then
             printf '[%3d/%d] %sFAIL%s  %s\n' "$done" "$total" "$red" "$reset" \
                 "$case_name"
             printf '%s\n' "$difference" | indented
@@ -177,6 +212,7 @@ suite module_finder find_modules directory
 suite compilation build_modules directory
 suite symbol_table collect_symbols file
 suite sugar show_sugar directory
+suite type_table show_types directory
 
 echo
 echo "string_table, against what tests/string_table prints"
@@ -317,7 +353,7 @@ programs collect_types
 echo
 echo "type_expressions, against the C++ phase on every program of the suites"
 
-programs type_expressions for_each_lowerer.cpp
+programs type_expressions
 
 echo
 

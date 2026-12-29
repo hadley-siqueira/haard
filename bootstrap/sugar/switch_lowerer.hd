@@ -1,0 +1,231 @@
+# hdc.sugar.switch_lowerer -- a 'switch' over something C++ cannot switch over,
+# taken apart into a chain of ifs (record 0043):
+#
+#     let __sw0 = name
+#
+#     if __sw0 == "ready" or __sw0 == "done":
+#         ...
+#     else:
+#         ...
+#
+# The twin of src/haard/sugar/switch_lowerer.cpp, function by function, and the
+# reasons are written there. It runs between the rounds of the inferring pass.
+import hdc.token.token
+import hdc.ast.ast_node
+import hdc.compilation.compilation
+import hdc.module.module
+import hdc.sugar.typed_lowerer
+import hdc.symbol_table.symbol_table
+import hdc.type_table.type_table
+
+class SwitchLowerer(TypedLowerer):
+    # whether it looked at a switch for the first time
+    worked : bool
+
+    # Every switch of the module that cannot be one. Whether there was any to
+    # look at: what it wrote is typed afterwards, and typing a subject may have
+    # made a clone with a switch of its own
+    def lower : bool
+        @where : i32
+
+        enter(where)
+        worked = false
+        walk(module->ast.root, module->symbols.get_module_scope())
+
+        return worked
+
+    def walk : void
+        @node : i32
+        @scope : i32
+
+        # its clones are read, with every parameter bound (record 0002)
+        if query.is_an_unbound_generic(node):
+            return
+
+        let opened = module->symbols.scope_owned_by(node)
+
+        if opened != 0:
+            scope = opened
+
+        # read first, since a rewrite leaves the node holding something else
+        let children = query.get_children(node)
+
+        if query.kind_of(node) == AstNodeKind.Switch and seen.claim(index, node):
+            worked = true
+
+            let given = typer.type_of(index, scope, query.first_child(node), INVALID_TYPE)
+
+            if given != INVALID_TYPE and not switchable(given):
+                rewrite(node, scope, given)
+
+        for child in children:
+            walk(child, scope)
+
+    # an enum, an integer or a char: C++ switches over those
+    def switchable : bool
+        @given : i32
+
+        let entry = module->types.get(module->types.value_of(given))
+
+        if entry.kind == TypeKind.Named:
+            return compilation->modules[entry.module]->symbols.candidates[entry.subject].kind == SymbolKind.Enum
+
+        if entry.kind != TypeKind.Builtin:
+            return false
+
+        return is_a_whole_number(entry.subject) or entry.subject == BUILTIN_CHAR
+
+    def rewrite : void
+        @node : i32
+        @scope : i32
+        @given : i32
+
+        let subject = query.first_child(node)
+        let cases : Array<i32>
+        let held = given
+        let one_case = query.sibling_of(subject)
+
+        while one_case != 0:
+            cases.add(one_case)
+            one_case = query.sibling_of(one_case)
+
+        like = query.token_of(node)
+        cut(subject)
+
+        # a reference when there is something to refer to, and a copy of what
+        # has no name, which has to outlive the chain
+        if not is_an_rvalue(subject):
+            held = module->types.reference(module->types.value_of(given))
+
+        let name = name_for("__sw")
+        let statements : Array<i32>
+
+        statements.add(make_local(scope, name, subject, held))
+        check_the_cases(cases)
+
+        # The cases that share a block joined by 'or'. The 'default' is what is
+        # left when none matched, wherever it is written, so it is kept for
+        # the end
+        let written : Array<i32>
+        let first = 0
+        let chain = 0
+        let otherwise = 0
+
+        for child in cases:
+            let block = block_of(child)
+
+            if first == 0:
+                first = child
+
+            # it runs the block of the one below it
+            if block == 0:
+                continue
+
+            if query.kind_of(child) == AstNodeKind.Default:
+                otherwise = block
+                first = 0
+                continue
+
+            let branch = 0
+
+            if chain == 0:
+                branch = builder.make_if(make_token(TokenKind.If, "if"))
+                chain = branch
+            else:
+                branch = builder.make_elif(make_token(TokenKind.Elif, "elif"))
+                written.add(branch)
+
+            let condition = condition_of(name, first, child)
+
+            builder.add_child(branch, builder.add_child(branch, 0, condition), block)
+            first = 0
+
+        # with nothing to compare against, what is left is the block itself
+        if chain == 0:
+            chain = otherwise
+        elif otherwise != 0:
+            let branch = builder.make_else(make_token(TokenKind.Else, "else"))
+
+            builder.add_child(branch, 0, otherwise)
+            written.add(branch)
+
+        let last = 0
+
+        for branch in written:
+            last = builder.add_child(chain, last, branch)
+
+        statements.add(chain)
+        rewrite_into_block(node, statements)
+
+    # what the checker says of a switch that stays one
+    def check_the_cases : void
+        @cases : Array<i32>&
+
+        let has_default = false
+        let last = 0
+
+        for child in cases:
+            if query.kind_of(child) == AstNodeKind.Default:
+                if has_default:
+                    module->report(child, "this switch already has a 'default'")
+
+                has_default = true
+
+            last = child
+
+        if last != 0 and block_of(last) == 0:
+            module->report(last, "this case has no block, and there is no case after it to share one with")
+
+    # 0 for a case that runs the block of the one below it
+    def block_of : i32
+        @one_case : i32
+
+        if query.kind_of(one_case) == AstNodeKind.Default:
+            return query.first_child(one_case)
+
+        return query.sibling_of(query.first_child(one_case))
+
+    # '__sw0 == <pattern>', and every pattern of the group joined by 'or'
+    def condition_of : i32
+        @name : i32
+        @from : i32
+        @to : i32
+
+        let whole = 0
+        let child = from
+
+        while child != 0:
+            let pattern = query.first_child(child)
+
+            # its block is a branch's already
+            cut(pattern)
+
+            let one = binary(AstNodeKind.Equal, TokenKind.Equal, "==", builder.make_identifier(name), pattern)
+
+            if whole == 0:
+                whole = one
+            else:
+                whole = binary(AstNodeKind.LogicalOr, TokenKind.Or, "or", whole, one)
+
+            if child == to:
+                break
+
+            child = query.sibling_of(child)
+
+        return whole
+
+    # a value with no name, which a reference cannot be bound to
+    def is_an_rvalue : bool
+        @node : i32
+
+        switch query.kind_of(node):
+            case Call:
+            case List:
+            case Array:
+                return true
+
+            case Parenthesis:
+                return is_an_rvalue(query.first_child(node))
+
+            default:
+                return false

@@ -51,6 +51,7 @@ def show : void
         println("no program")
         return
 
+    program.stop_after_written_types()
     program.build(entry)
 
     let i = 0

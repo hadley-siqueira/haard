@@ -1,13 +1,12 @@
-// Programs with every expression given a type and every name in it a
-// declaration, and no phase after that: what no suite shows node by node. The
-// twin is ../tools/type_expressions.hd, and run.sh compares the two on every
-// program of the repository's suites.
+// Programs with every expression given a type, every name in it a declaration,
+// every loop and every 'switch' that has to be one taken apart, and no phase
+// after that: what no suite shows node by node. The twin is
+// ../tools/type_expressions.hd, and run.sh compares the two on every program of
+// the repository's suites.
 //
 //   type_expressions [<table.tbl, haard.pkg or -> <entry>]...
 //
-// It opens the classes, for the reason collect_types.cpp gives, and stands in
-// for the lowerer of 'for x in' with one that takes no loop apart: that pass
-// has no twin in Haard yet.
+// It opens the classes, for the reason collect_types.cpp gives.
 #include <algorithm>
 #include <filesystem>
 #include <iostream>
@@ -20,28 +19,10 @@
 
 #define private public
 #include <haard/compilation/compilation.h>
-#include <haard/sugar/for_each_lowerer.h>
 #include <haard/type_table/type_collector.h>
 #undef private
 
 using namespace haard;
-
-ForEachLowerer::ForEachLowerer() {}
-void ForEachLowerer::set_compilation(Compilation*) {}
-void ForEachLowerer::set_collector(TypeCollector*) {}
-u32 ForEachLowerer::lower(u32, u32, u32, u32&) { return 0; }
-
-static void infer_all(Compilation& program, TypeCollector& types) {
-    for (bool grew = true; grew;) {
-        grew = false;
-
-        for (u32 i = 0; i < program.modules.size(); i++) {
-            if (program.modules[i]->is_parsed()) {
-                grew = types.infer(i) || grew;
-            }
-        }
-    }
-}
 
 static bool is_an_assignment(AstNodeKind kind) {
     switch (kind) {
@@ -171,6 +152,11 @@ struct Walker {
         u32 opened = table->scope_owned_by(node);
         u32 first = first_child(node);
 
+        // not a program yet (record 0002)
+        if (query.is_an_unbound_generic(node)) {
+            return;
+        }
+
         if (opened != 0) {
             scope = opened;
         }
@@ -281,19 +267,23 @@ static void print_names(Compilation& program, TypeCollector& types, u32 index) {
     }
 }
 
-// Every node something was found of: its type, the declaration it means, and
-// what the phases after this one ask of it. Numbered as the tree is read, since
-// the nodes a pass makes are pushed in an order that means nothing
+// The tree, and of every node something was found of its type, the declaration
+// it means, and what the phases after this one ask of it. With the depth and
+// not the index, since the nodes a pass makes are pushed in an order that means
+// nothing
 static void print_node(Module* module, TypeCollector& types, u32 node,
-                       u32& count) {
+                       u32 depth) {
     Resolution* found = module->get_resolutions()->get(node);
 
-    count++;
+    std::cout << "  " << depth << ' '
+              << (int) module->get_ast()->get_node(node)->get_kind() << ' '
+              << module->get_token_value(
+                     module->get_ast()->get_node(node)->get_token());
 
     if (found->type != 0 || found->candidate != 0) {
         std::pair<u32, u32> variant = module->waiting_variant(node);
 
-        std::cout << "  " << count << ": " << found->type << ' '
+        std::cout << " : " << found->type << ' '
                   << found->module << '.' << found->candidate
                   << (module->held_in_temporary(node) ? " held" : "");
 
@@ -304,23 +294,23 @@ static void print_node(Module* module, TypeCollector& types, u32 node,
 
         std::cout << (module->waits_as_function(node) ? " waited" : "")
                   << (types.typer.is_place(node) ? " place" : "")
-                  << (types.typer.is_temporary(node) ? " temporary" : "")
-                  << '\n';
+                  << (types.typer.is_temporary(node) ? " temporary" : "");
     }
+
+    std::cout << '\n';
 
     for (u32 child = module->get_ast()->get_node(node)->get_children();
          child != 0;
          child = module->get_ast()->get_node(child)->get_sibling()) {
-        print_node(module, types, child, count);
+        print_node(module, types, child, depth + 1);
     }
 }
 
 static void print_nodes(Compilation& program, TypeCollector& types, u32 index) {
     Module* module = program.get_module(index);
-    u32 count = 0;
 
     types.typer.set_module(index);
-    print_node(module, types, module->get_ast()->get_root(), count);
+    print_node(module, types, module->get_ast()->get_root(), 0);
 
     std::cout << "  " << module->get_ast()->nodes.size() << " nodes, "
               << module->get_types()->get_count() << " types\n";
@@ -328,7 +318,6 @@ static void print_nodes(Compilation& program, TypeCollector& types, u32 index) {
 
 static void show(const std::string& table, const std::string& entry) {
     Compilation program;
-    TypeCollector types;
     Walker walker;
     bool found = true;
 
@@ -363,35 +352,17 @@ static void show(const std::string& table, const std::string& entry) {
         }
     }
 
-    types.set_compilation(&program);
-
-    for (bool grew = true; grew;) {
-        grew = false;
-
-        for (u32 i = 0; i < program.modules.size(); i++) {
-            if (program.modules[i]->is_parsed()) {
-                grew = types.collect(i) || grew;
-            }
-        }
-
-        for (u32 i = 0; i < program.modules.size(); i++) {
-            if (program.modules[i]->is_parsed()) {
-                grew = types.declare(i) || grew;
-            }
-        }
-    }
+    program.collect_types();
 
     walker.program = &program;
     walker.typer.set_compilation(&program);
-    walker.typer.set_collector(&types);
-
-    // the one in Haard starts here, with a collector that typed no closure
-    // and built no base
-    infer_all(program, types);
+    walker.typer.set_collector(program.collector.get());
 
     while (walker.walk_all()) {
-        infer_all(program, types);
+        program.infer_types();
     }
+
+    TypeCollector& types = *program.collector;
 
     for (u32 i = 0; i < program.modules.size(); i++) {
         if (program.modules[i]->is_parsed()) {
